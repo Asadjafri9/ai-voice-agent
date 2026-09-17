@@ -149,6 +149,15 @@ async def list_scoped(
             }
         },
         {"$addFields": {"_customer": {"$first": "$_customer"}}},
+        {
+            "$lookup": {
+                "from": "services",
+                "localField": "service_id",
+                "foreignField": "_id",
+                "as": "_service",
+            }
+        },
+        {"$addFields": {"_service": {"$first": "$_service"}}},
     ]
     if search:
         clauses = [{"_customer.name": {"$regex": re.escape(search), "$options": "i"}}]

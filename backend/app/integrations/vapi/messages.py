@@ -32,6 +32,7 @@ class VapiServerMessage:
     phone_number_id: str | None
     assistant_id: str | None
     caller_phone: str | None
+    call_type: str | None = None
     status: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
@@ -140,6 +141,7 @@ def parse_server_message(payload: dict) -> VapiServerMessage:
         phone_number_id=call.get("phoneNumberId") or (call.get("phoneNumber") or {}).get("id"),
         assistant_id=call.get("assistantId") or (message.get("assistant") or {}).get("id") or (call.get("assistant") or {}).get("id"),
         caller_phone=customer.get("number") or call.get("customer", {}).get("number"),
+        call_type=call.get("type"),
         status=message.get("status") or call.get("status"),
         started_at=parse_instant(message.get("startedAt") or call.get("startedAt")),
         ended_at=parse_instant(message.get("endedAt") or call.get("endedAt")),

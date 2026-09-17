@@ -7,7 +7,7 @@ import { EmptyState, ErrorState, ListSkeleton, OutcomeBadge, PageHeader, PollSta
 import { Button, Card, CardContent, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
 import { api } from "@/lib/api";
-import { formatDateTime, formatDuration, formatPhone, OUTCOME_LABELS } from "@/lib/format";
+import { formatDateTimeInZone, formatDuration, formatPhone } from "@/lib/format";
 import type { Call, CallsResponse } from "@/types";
 
 const OUTCOME_FILTERS = [
@@ -25,6 +25,7 @@ export default function CallsPage() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [older, setOlder] = useState<Call[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [tz, setTz] = useState("UTC");
 
   const fetcher = useCallback(async () => {
     const params = new URLSearchParams({ limit: "25" });
@@ -32,6 +33,7 @@ export default function CallsPage() {
     const data = await api.get<CallsResponse>(`/calls?${params}`);
     setCursor(data.next_cursor);
     setOlder([]);
+    if (data.timezone) setTz(data.timezone);
     return data.calls;
   }, [outcome]);
 
@@ -111,14 +113,26 @@ export default function CallsPage() {
                     <TableRow key={call.id}>
                       <TableCell>
                         <Link href={`/dashboard/calls/${call.id}`} className="font-medium text-primary hover:underline">
-                          {formatPhone(call.caller_phone)}
+                          {call.caller_phone ? formatPhone(call.caller_phone) : call.caller_label ?? "Unknown caller"}
                         </Link>
                       </TableCell>
-                      <TableCell>{formatDateTime(call.started_at ?? call.created_at)}</TableCell>
+                      <TableCell>{formatDateTimeInZone(call.started_at ?? call.created_at, tz)}</TableCell>
                       <TableCell>{formatDuration(call.duration_seconds)}</TableCell>
                       <TableCell>
-                        {call.ended_at ? (
-                          <OutcomeBadge outcome={call.outcome} />
+                        {call.outcome && call.outcome !== "unknown" ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <OutcomeBadge outcome={call.outcome} />
+                            {!call.ended_at && (
+                              <span
+                                className="inline-flex items-center gap-1 text-xs text-amber-700"
+                                role="status"
+                                title="The call has not fully ended yet — details may still be arriving"
+                              >
+                                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-hidden />
+                                in progress
+                              </span>
+                            )}
+                          </span>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 text-sm text-amber-700" role="status">
                             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-hidden />

@@ -9,7 +9,7 @@ import { useToast } from "@/components/toaster";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
 import { api, ApiRequestError } from "@/lib/api";
-import { formatDateTime, formatDuration, formatPhone, titleCase } from "@/lib/format";
+import { formatDateTimeInZone, formatDuration, formatPhone, titleCase } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { CallDetail } from "@/types";
 
@@ -51,6 +51,7 @@ export default function CallDetailPage() {
   if (!data) return null;
 
   const { call, appointment, derived_outcome } = data;
+  const tz = data.timezone ?? "UTC";
   const lines = transcriptLines(call.transcript);
   const messages = call.messages?.filter((m) => m.message || m.content) ?? [];
   const inProgress = !call.ended_at;
@@ -65,8 +66,8 @@ export default function CallDetailPage() {
       </Link>
 
       <PageHeader
-        title={formatPhone(call.caller_phone)}
-        description={formatDateTime(call.started_at)}
+        title={call.caller_phone ? formatPhone(call.caller_phone) : call.caller_label ?? "Unknown caller"}
+        description={formatDateTimeInZone(call.started_at, tz)}
         actions={<PollStatus lastUpdated={lastUpdated} degraded={degraded} refreshing={refreshing} onRefresh={() => void refresh()} />}
       />
 
@@ -103,7 +104,7 @@ export default function CallDetailPage() {
               <dt className="text-muted-foreground">Intent</dt>
               <dd>{titleCase(call.intent)}</dd>
               <dt className="text-muted-foreground">Ended</dt>
-              <dd>{formatDateTime(call.ended_at)}</dd>
+              <dd>{formatDateTimeInZone(call.ended_at, tz)}</dd>
               <dt className="text-muted-foreground">End reason</dt>
               <dd>{titleCase(call.ended_reason)}</dd>
             </dl>

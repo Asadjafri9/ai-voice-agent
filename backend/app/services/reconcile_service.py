@@ -103,7 +103,8 @@ async def reconcile_stale_calls(db: AsyncDatabase, business: dict, limit: int = 
                 "business_id": business["_id"],
                 "created_at": {"$gte": window_start, "$lt": cutoff},
                 "$or": [{"ended_at": None}, {"ended_at": {"$exists": False}}, {"summary_status": "pending"}],
-                "reconcile_attempts": {"$lt": MAX_ATTEMPTS},
+                # $lt does not match missing/null — treat absent counters as zero.
+                "$nor": [{"reconcile_attempts": {"$gte": MAX_ATTEMPTS}}],
             }
         )
         .sort("created_at", 1)

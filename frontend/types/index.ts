@@ -130,6 +130,8 @@ export type Call = {
   id: string;
   vapi_call_id: string;
   caller_phone?: string;
+  caller_label?: string;
+  call_type?: string;
   started_at?: string;
   ended_at?: string;
   created_at?: string;
@@ -153,9 +155,10 @@ export type CallDetail = {
   call: Call;
   appointment: Appointment | null;
   derived_outcome: string;
+  timezone?: string;
 };
 
-export type CallsResponse = { calls: Call[]; next_cursor: string | null };
+export type CallsResponse = { calls: Call[]; next_cursor: string | null; timezone?: string };
 
 export type AttentionItem = {
   type: string;

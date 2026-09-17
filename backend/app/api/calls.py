@@ -29,6 +29,12 @@ def _call_view(doc: dict, drop: tuple[str, ...] = ("transcript", "messages", "st
         and started_or_created is not None
         and (utc_now() - ensure_utc(started_or_created)).total_seconds() > DELAYED_AFTER_SECONDS
     )
+    if doc.get("caller_phone"):
+        view["caller_label"] = doc["caller_phone"]
+    elif doc.get("call_type") == "webCall":
+        view["caller_label"] = "Web call"
+    else:
+        view["caller_label"] = "Unknown caller"
     return view
 
 
@@ -41,7 +47,11 @@ async def list_calls(
     limit: int = Query(default=25, ge=1, le=100),
 ) -> dict:
     docs, next_cursor = await calls.list_calls(db, ctx.business_id, cursor, outcome, limit)
-    return {"calls": [_call_view(doc) for doc in docs], "next_cursor": next_cursor}
+    return {
+        "calls": [_call_view(doc) for doc in docs],
+        "next_cursor": next_cursor,
+        "timezone": ctx.business["timezone"],
+    }
 
 
 @router.get("/calls/{call_id}")
@@ -73,6 +83,7 @@ async def get_call(
         "call": _call_view(doc, drop=()),
         "appointment": public_doc(appointment),
         "derived_outcome": derive_outcome(doc),
+        "timezone": ctx.business["timezone"],
     }
 
 

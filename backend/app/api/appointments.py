@@ -58,6 +58,10 @@ async def get_appointment(
     if not doc:
         raise not_found("Appointment")
     customer = await customers.get_by_id(db, ctx.business_id, doc["customer_id"])
+    if doc.get("service_id"):
+        service = await db.services.find_one({"_id": doc["service_id"]})
+        doc = {**doc, "_service": service}
+    doc = {**doc, "_customer": customer}
     view = _view(doc, ctx.business["timezone"])
     view["status_history"] = serialize(doc.get("status_history") or [])
 

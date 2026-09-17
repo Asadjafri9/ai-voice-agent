@@ -127,15 +127,15 @@ function AppointmentRow({
       {/* Desktop row */}
       <TableRow className="hidden md:table-row">
         <TableCell className="w-8">
-          {selectable && (
-            <input
-              type="checkbox"
-              className="h-4 w-4 accent-primary"
-              checked={selected}
-              onChange={(e) => onSelect(appointment.id, e.target.checked)}
-              aria-label={`Select appointment for ${appointment.customer_name ?? "customer"}`}
-            />
-          )}
+          <input
+            type="checkbox"
+            className={cn("h-4 w-4 accent-primary", !selectable && "cursor-not-allowed opacity-25")}
+            checked={selected}
+            disabled={!selectable}
+            title={selectable ? undefined : "Only past confirmed visits can be changed in bulk"}
+            onChange={(e) => onSelect(appointment.id, e.target.checked)}
+            aria-label={`Select appointment for ${appointment.customer_name ?? "customer"}`}
+          />
         </TableCell>
         <TableCell className="whitespace-nowrap tabular-nums">
           {formatTimeInZone(appointment.start_at, tz)} – {formatTimeInZone(appointment.end_at, tz)}
@@ -622,9 +622,12 @@ function GroupRows({
 }) {
   return (
     <>
-      <TableRow className="bg-muted/40">
-        <TableCell colSpan={8} className="py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+      <TableRow className="bg-muted/50">
+        <TableCell colSpan={8} className="py-2 text-xs font-semibold uppercase tracking-wider text-foreground">
           {formatLocalDate(group.date)}
+          <span className="ml-2 font-normal normal-case tracking-normal text-muted-foreground">
+            {group.items.length} visit{group.items.length === 1 ? "" : "s"}
+          </span>
         </TableCell>
       </TableRow>
       {group.items.map((appointment) => (

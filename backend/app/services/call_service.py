@@ -92,6 +92,7 @@ def lifecycle_update(message: VapiServerMessage) -> dict:
 
     update = {
         "caller_phone": message.caller_phone,
+        "call_type": message.call_type,
         "started_at": started_at,
         "ended_at": ended_at,
         "duration_seconds": duration,
@@ -152,6 +153,7 @@ async def handle_status_update(db: AsyncDatabase, business: dict, message: VapiS
 
     update = {
         "caller_phone": message.caller_phone,
+        "call_type": message.call_type,
         "started_at": message.started_at,
         "ended_at": message.ended_at,
         "ended_reason": message.ended_reason,
