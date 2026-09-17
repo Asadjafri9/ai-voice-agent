@@ -173,3 +173,18 @@ export function formatPhone(phone?: string | null): string {
   }
   return phone;
 }
+
+/** Add days to an ISO date (YYYY-MM-DD), UTC-safe. */
+export function addDays(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Monday of the week containing an ISO date (YYYY-MM-DD). */
+export function mondayOf(isoDate: string): string {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  const dow = (d.getUTCDay() + 6) % 7; // Monday = 0
+  d.setUTCDate(d.getUTCDate() - dow);
+  return d.toISOString().slice(0, 10);
+}

@@ -10,6 +10,7 @@ import { useToast } from "@/components/toaster";
 import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
 import { api, ApiRequestError } from "@/lib/api";
+import { setCached } from "@/lib/cache";
 import {
   formatDuration,
   formatLocalDate,
@@ -87,8 +88,12 @@ function StatusBar({
 
 export default function OverviewPage() {
   const { toast } = useToast();
-  const fetcher = useCallback(() => api.get<Overview>("/dashboard/overview?trend_days=7"), []);
-  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher);
+  const fetcher = useCallback(async () => {
+    const data = await api.get<Overview>("/dashboard/overview?trend_days=7");
+    setCached("tz", data.meta.timezone);
+    return data;
+  }, []);
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 5000, "overview");
   const [pendingAction, setPendingAction] = useState<{ appointment: Appointment; status: string } | null>(null);
   const [acting, setActing] = useState(false);
 

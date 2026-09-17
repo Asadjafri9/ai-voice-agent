@@ -8,7 +8,8 @@ import { useToast } from "@/components/toaster";
 import { Button, Card, CardContent, Field, Input } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
 import { api, ApiRequestError } from "@/lib/api";
-import { formatLocalDate, localDateOf, localToday, tzName } from "@/lib/format";
+import { getCached, setCached } from "@/lib/cache";
+import { addDays, formatLocalDate, localDateOf, localToday, mondayOf, tzName } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AvailabilityResponse, RepeatingPreview, Service, Slot, SlotState } from "@/types";
 import { useEffect } from "react";
@@ -24,19 +25,6 @@ const WEEKDAY_LABELS: Record<string, string> = {
   sun: "Sun",
 };
 
-function addDays(isoDate: string, days: number): string {
-  const d = new Date(`${isoDate}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
-function mondayOf(isoDate: string): string {
-  const d = new Date(`${isoDate}T00:00:00Z`);
-  const dow = (d.getUTCDay() + 6) % 7; // Monday = 0
-  d.setUTCDate(d.getUTCDate() - dow);
-  return d.toISOString().slice(0, 10);
-}
-
 /** "09:00" -> "9:00 AM" */
 function prettyTime(hhmm: string): string {
   const [h, m] = hhmm.split(":").map(Number);
@@ -51,7 +39,7 @@ function stateOf(slot: Slot): SlotState {
 
 export default function AvailabilityPage() {
   const { toast } = useToast();
-  const [tz, setTz] = useState("UTC");
+  const [tz, setTz] = useState(() => getCached<string>("tz") ?? "UTC");
   const [anchor, setAnchor] = useState<string | null>(null); // week anchor (local date)
   const [view, setView] = useState<"week" | "agenda">("week");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -81,11 +69,12 @@ export default function AvailabilityPage() {
       `/availability?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
     );
     setTz(data.timezone);
+    setCached("tz", data.timezone);
     setSelected(new Set());
     return data;
   }, [weekStart]);
 
-  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher);
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 5000, `avail:${weekStart}`);
 
   const slots = (data?.slots ?? []).filter((s) => weekDates.includes(s.local_date ?? ""));
   const byDate = useMemo(() => {

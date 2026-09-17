@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, ListSkeleton, OutcomeBadge, PageHeader, PollSta
 import { Button, Card, CardContent, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
 import { api } from "@/lib/api";
+import { getCached, setCached } from "@/lib/cache";
 import { formatDateTimeInZone, formatDuration, formatPhone } from "@/lib/format";
 import type { Call, CallsResponse } from "@/types";
 
@@ -25,7 +26,7 @@ export default function CallsPage() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [older, setOlder] = useState<Call[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [tz, setTz] = useState("UTC");
+  const [tz, setTz] = useState(() => getCached<string>("tz") ?? "UTC");
 
   const fetcher = useCallback(async () => {
     const params = new URLSearchParams({ limit: "25" });
@@ -33,11 +34,14 @@ export default function CallsPage() {
     const data = await api.get<CallsResponse>(`/calls?${params}`);
     setCursor(data.next_cursor);
     setOlder([]);
-    if (data.timezone) setTz(data.timezone);
+    if (data.timezone) {
+      setTz(data.timezone);
+      setCached("tz", data.timezone);
+    }
     return data.calls;
   }, [outcome]);
 
-  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher);
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 5000, `calls:${outcome}`);
 
   async function loadMore() {
     if (!cursor) return;

@@ -10,6 +10,7 @@ import { useToast } from "@/components/toaster";
 import { Button, Card, CardContent, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
 import { api, ApiRequestError } from "@/lib/api";
+import { setCached } from "@/lib/cache";
 import {
   APPOINTMENT_STATUS_LABELS,
   formatAddress,
@@ -262,13 +263,14 @@ function AppointmentsPageInner() {
 
   const fetcher = useCallback(async () => {
     const data = await api.get<AppointmentsResponse>(`/appointments?${queryString}`);
+    if (data.timezone) setCached("tz", data.timezone);
     setCursor(data.next_cursor);
     setOlder([]);
     setSelected(new Set());
     return data;
   }, [queryString]);
 
-  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher);
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 5000, `appts:${queryString}`);
   const tz = data?.timezone ?? "UTC";
   const appointments = [...(data?.appointments ?? []), ...older];
   const now = Date.now();

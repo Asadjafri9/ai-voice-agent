@@ -27,7 +27,7 @@ export default function AppointmentDetailPage() {
   const [confirmCancel, setConfirmCancel] = useState(false);
 
   const fetcher = useCallback(() => api.get<Detail>(`/appointments/${id}`), [id]);
-  const { data, loading, error, refresh } = usePolling(fetcher);
+  const { data, loading, error, refresh } = usePolling(fetcher, 5000, `appt:${id}`);
 
   async function setStatus(status: string) {
     setUpdating(true);

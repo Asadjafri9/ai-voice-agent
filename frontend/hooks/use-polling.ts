@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getCached, getCachedAt, setCached } from "@/lib/cache";
 
 export type PollingState<T> = {
   data: T | null;
@@ -15,17 +16,30 @@ export type PollingState<T> = {
 /**
  * Polls `fetcher` every `intervalMs` while the tab is visible.
  * `degraded` becomes true after two consecutive failures and clears on success.
+ * When `cacheKey` is given, the last successful result seeds the initial render
+ * (stale-while-revalidate) so revisiting a page is instant.
  */
-export function usePolling<T>(fetcher: () => Promise<T>, intervalMs = 5000): PollingState<T> {
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(true);
+export function usePolling<T>(fetcher: () => Promise<T>, intervalMs = 5000, cacheKey?: string): PollingState<T> {
+  const [data, setData] = useState<T | null>(() => (cacheKey ? getCached<T>(cacheKey) : null));
+  const [loading, setLoading] = useState(() => !(cacheKey && getCached(cacheKey)));
   const [error, setError] = useState<string | null>(null);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(() => (cacheKey ? getCachedAt(cacheKey) : null));
   const [degraded, setDegraded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const failures = useRef(0);
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
+  const cacheKeyRef = useRef(cacheKey);
+  cacheKeyRef.current = cacheKey;
+
+  // When the key changes (e.g. filter/tab change), seed from its cache entry.
+  useEffect(() => {
+    if (!cacheKey) return;
+    const cached = getCached<T>(cacheKey);
+    setData(cached);
+    setLoading(!cached);
+    setLastUpdated(getCachedAt(cacheKey));
+  }, [cacheKey]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -36,6 +50,7 @@ export function usePolling<T>(fetcher: () => Promise<T>, intervalMs = 5000): Pol
       setData(result);
       setError(null);
       setLastUpdated(new Date());
+      if (cacheKeyRef.current) setCached(cacheKeyRef.current, result);
     } catch (err) {
       failures.current += 1;
       if (failures.current >= 2) setDegraded(true);

@@ -16,7 +16,7 @@ export default function SettingsPage() {
   const [savingVoice, setSavingVoice] = useState(false);
 
   const fetcher = useCallback(() => api.get<{ business: Business }>("/business"), []);
-  const { data, loading, error, refresh } = usePolling(fetcher, 30000);
+  const { data, loading, error, refresh } = usePolling(fetcher, 30000, "business");
 
   useEffect(() => {
     if (!data) return;

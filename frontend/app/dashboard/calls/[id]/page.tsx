@@ -31,7 +31,7 @@ export default function CallDetailPage() {
   const [syncing, setSyncing] = useState(false);
 
   const fetcher = useCallback(() => api.get<CallDetail>(`/calls/${id}`), [id]);
-  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher);
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 5000, `call:${id}`);
 
   async function retrySync() {
     setSyncing(true);
