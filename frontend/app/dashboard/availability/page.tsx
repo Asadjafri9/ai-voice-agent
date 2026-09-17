@@ -43,7 +43,9 @@ export default function AvailabilityPage() {
   const [anchor, setAnchor] = useState<string | null>(null); // week anchor (local date)
   const [view, setView] = useState<"week" | "agenda">("week");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selectMode, setSelectMode] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [addDate, setAddDate] = useState<string | null>(null);
   const [repeatOpen, setRepeatOpen] = useState(false);
   const [detailSlot, setDetailSlot] = useState<Slot | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Slot | null>(null);
@@ -121,28 +123,33 @@ export default function AvailabilityPage() {
     }
   }
 
+  const STATE_DOT: Record<SlotState, string> = {
+    open: "bg-emerald-500",
+    full: "bg-amber-500",
+    closed: "bg-gray-400",
+  };
+
   function SlotBlock({ slot }: { slot: Slot }) {
     const state = stateOf(slot);
     return (
       <button
         onClick={() => setDetailSlot(slot)}
         className={cn(
-          "w-full rounded-lg border p-2 text-left text-xs shadow-sm transition-shadow hover:shadow-card",
+          "flex w-full items-center justify-between gap-1.5 rounded-md px-1.5 py-1 text-left text-xs transition-colors hover:bg-accent",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           state === "closed" && "opacity-60",
         )}
+        title={`${slot.label} — ${state}${slot.booked_count ? `, ${slot.booked_count}/${slot.capacity} booked` : ""}`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-medium tabular-nums">
+        <span className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums">
+          <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", STATE_DOT[state])} aria-hidden />
+          <span className="truncate">
             {new Date(slot.start_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: data?.timezone })}
-            {" – "}
+            {"–"}
             {new Date(slot.end_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: data?.timezone })}
           </span>
-          <SlotBadge state={state} />
-        </div>
-        <p className="mt-0.5 text-muted-foreground tabular-nums">
-          {slot.booked_count}/{slot.capacity} booked
-        </p>
+        </span>
+        <span className="shrink-0 text-muted-foreground tabular-nums">{slot.booked_count}/{slot.capacity}</span>
       </button>
     );
   }
@@ -218,7 +225,18 @@ export default function AvailabilityPage() {
             {formatLocalDate(weekStart)} – {formatLocalDate(addDays(weekStart, 6))}
           </span>
         </div>
-        <div className="flex items-center gap-1 rounded-lg border p-0.5" role="tablist" aria-label="Availability view">
+        <div className="flex items-center gap-2">
+          <Button
+            variant={selectMode ? "primary" : "outline"}
+            className="h-8"
+            onClick={() => {
+              setSelectMode((v) => !v);
+              setSelected(new Set());
+            }}
+          >
+            {selectMode ? "Done" : "Select"}
+          </Button>
+          <div className="flex items-center gap-1 rounded-lg border p-0.5" role="tablist" aria-label="Availability view">
           {(["week", "agenda"] as const).map((option) => (
             <button
               key={option}
@@ -233,6 +251,7 @@ export default function AvailabilityPage() {
               {option}
             </button>
           ))}
+          </div>
         </div>
       </div>
 
@@ -287,7 +306,10 @@ export default function AvailabilityPage() {
                   <button
                     aria-label={`Add availability on ${formatLocalDate(date)}`}
                     className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                    onClick={() => setAddOpen(true)}
+                    onClick={() => {
+                      setAddDate(date);
+                      setAddOpen(true);
+                    }}
                   >
                     <Plus className="h-4 w-4" aria-hidden />
                   </button>
@@ -297,14 +319,16 @@ export default function AvailabilityPage() {
                 </p>
                 <div className="flex flex-col gap-1.5">
                   {daySlots.map((slot) => (
-                    <div key={slot.id} className="flex items-start gap-1">
-                      <input
-                        type="checkbox"
-                        className="mt-2 h-3.5 w-3.5 shrink-0 accent-primary"
-                        checked={selected.has(slot.id)}
-                        onChange={(e) => toggleSelect(slot.id, e.target.checked)}
-                        aria-label={`Select slot ${slot.label}`}
-                      />
+                    <div key={slot.id} className="flex items-center gap-1">
+                      {selectMode && (
+                        <input
+                          type="checkbox"
+                          className="h-3.5 w-3.5 shrink-0 accent-primary"
+                          checked={selected.has(slot.id)}
+                          onChange={(e) => toggleSelect(slot.id, e.target.checked)}
+                          aria-label={`Select slot ${slot.label}`}
+                        />
+                      )}
                       <SlotBlock slot={slot} />
                     </div>
                   ))}
@@ -330,13 +354,15 @@ export default function AvailabilityPage() {
                     <ul className="divide-y">
                       {daySlots.map((slot) => (
                         <li key={slot.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-                          <input
-                            type="checkbox"
-                            className="h-4 w-4 accent-primary"
-                            checked={selected.has(slot.id)}
-                            onChange={(e) => toggleSelect(slot.id, e.target.checked)}
-                            aria-label={`Select slot ${slot.label}`}
-                          />
+                          {selectMode && (
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 accent-primary"
+                              checked={selected.has(slot.id)}
+                              onChange={(e) => toggleSelect(slot.id, e.target.checked)}
+                              aria-label={`Select slot ${slot.label}`}
+                            />
+                          )}
                           <button
                             className="flex flex-1 items-center justify-between gap-3 text-left"
                             onClick={() => setDetailSlot(slot)}
@@ -362,6 +388,7 @@ export default function AvailabilityPage() {
       <AddSlotDialog
         open={addOpen}
         onClose={() => setAddOpen(false)}
+        defaultDate={addDate}
         tz={data?.timezone ?? tz}
         zoneName={zoneName}
         minDate={todayLocal}
@@ -426,6 +453,7 @@ export default function AvailabilityPage() {
 function AddSlotDialog({
   open,
   onClose,
+  defaultDate,
   tz,
   zoneName,
   minDate,
@@ -433,6 +461,7 @@ function AddSlotDialog({
 }: {
   open: boolean;
   onClose: () => void;
+  defaultDate?: string | null;
   tz: string;
   zoneName: string;
   minDate: string;
@@ -445,10 +474,10 @@ function AddSlotDialog({
 
   useEffect(() => {
     if (open) {
-      setForm({ date: "", start: "09:00", end: "11:00", capacity: "1" });
+      setForm({ date: defaultDate ?? "", start: "09:00", end: "11:00", capacity: "1" });
       setOutsideHours(false);
     }
-  }, [open]);
+  }, [open, defaultDate]);
 
   const preview =
     form.date && form.start && form.end
