@@ -198,13 +198,14 @@ async def create_assistant(client: httpx.AsyncClient, api_key: str, tool_ids: li
     return assistant["id"]
 
 
-async def create_phone_number(client: httpx.AsyncClient, api_key: str, server_url: str, credential_id: str, assistant_id: str) -> str | None:
+async def create_phone_number(client: httpx.AsyncClient, api_key: str, server_url: str, credential_id: str, assistant_id: str, area_code: str) -> str | None:
     response = await client.post(
         f"{VAPI}/phone-number",
         headers=headers(api_key),
         json={
             "provider": "vapi",
             "assistantId": assistant_id,
+            "numberDesiredAreaCode": area_code,
             "server": {"url": server_url, "credentialId": credential_id},
         },
     )
@@ -250,7 +251,7 @@ async def main() -> None:
         tool_ids = [await create_tool(client, settings.vapi_api_key, spec, args.server_url, credential_id) for spec in TOOLS]
         structured_output_id = await create_structured_output(client, settings.vapi_api_key)
         assistant_id = await create_assistant(client, settings.vapi_api_key, tool_ids, structured_output_id, args.server_url, credential_id)
-        phone_number_id = await create_phone_number(client, settings.vapi_api_key, args.server_url, credential_id, assistant_id)
+        phone_number_id = await create_phone_number(client, settings.vapi_api_key, args.server_url, credential_id, assistant_id, args.area_code)
 
     await link_business(assistant_id, phone_number_id)
 

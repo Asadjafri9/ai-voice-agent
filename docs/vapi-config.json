@@ -1,0 +1,14 @@
+{
+  "credential_id": "0feddeed-2142-4d27-be47-7d6ce72124ac",
+  "tool_ids": [
+    "21ed1114-b0be-4519-b0e6-8697d1bcf438",
+    "2c46999a-06eb-4d31-a03b-81c868eabd19",
+    "0f8db1c8-4158-4ec4-a124-b2a20566375d",
+    "5259a574-3141-4914-b363-57d43baea423"
+  ],
+  "structured_output_id": "7c1aa8b8-1bde-4d98-acf9-55aad7e87de4",
+  "assistant_id": "b7f88433-437a-4a75-9bbf-98564f788fc8",
+  "phone_number_id": "00ae668b-bc1e-4613-a5be-08ba3425ad11",
+  "server_url": "https://ai-voice-agent-api-production-72cf.up.railway.app/api/v1/integrations/vapi/server",
+  "phone_number": "+16614633323"
+}
