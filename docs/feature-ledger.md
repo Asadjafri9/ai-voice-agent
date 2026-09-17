@@ -28,5 +28,5 @@ decrement-once, tenant isolation, and signed Vapi envelopes.
 ## Deployment status
 
 - Frontend: deployed to Vercel (`ai-voice-agent` project).
-- Backend: pending Render service creation (needs Render GitHub App on repo).
+- Backend: pending Railway deploy (Nixpacks, `backend/railway.toml`, root dir `backend`).
 - Vapi: HMAC credential created; assistant/tools/number pending live server URL.

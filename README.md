@@ -12,7 +12,7 @@ within seconds.
 - **Backend:** FastAPI, Pydantic v2, async PyMongo (`AsyncMongoClient`), httpx
 - **Database:** MongoDB Atlas (replica set — booking runs in transactions)
 - **Voice:** Vapi (telephony, transcription, model, tools, structured output)
-- **Hosting:** Vercel (frontend), Render always-on web service (backend)
+- **Hosting:** Vercel (frontend), Railway always-on service (backend)
 
 ## Repository layout
 
@@ -54,7 +54,7 @@ docs/        Feature ledger, decisions, release checklist, Vapi config export
 
 Browser requests go to `/api/v1/*` on the frontend origin; `next.config.ts`
 rewrites them to `BACKEND_URL` server-side, so the HTTP-only session cookie
-works across Vercel and Render without cross-site cookie issues.
+works across Vercel and Railway without cross-site cookie issues.
 
 ## Scripts (backend/)
 
@@ -63,6 +63,18 @@ works across Vercel and Render without cross-site cookie issues.
 | `python -m scripts.seed` | Idempotent seed: CoolAir business, services, ZIPs, slots, admin |
 | `python -m scripts.reset_demo --confirm` | Delete demo calls/customers/appointments, restore slot counts |
 | `python -m scripts.vapi_setup --server-url <url>` | Provision Vapi credential, tools, assistant, structured output, phone number |
+
+## Backend deploy (Railway)
+
+The backend deploys to Railway from `backend/` (Nixpacks, pinned by
+`backend/railway.toml` and `backend/.python-version`):
+
+1. Railway → New Project → Deploy from GitHub repo → `ai-voice-agent`.
+2. Service settings → Root Directory: `backend`.
+3. Variables → Raw Editor → paste `backend/.env.railway` (gitignored; contains
+   production values) and set `API_BASE_URL` to the generated domain.
+4. Deploy → copy the public domain, then set Vercel `BACKEND_URL` to it and
+   redeploy the frontend (`vercel env` + `vercel deploy --prod`).
 | `python -m scripts.smoke_test --base-url <url> --email <e> --password <p> [--hmac-secret <s>]` | Production smoke suite |
 
 ## Testing

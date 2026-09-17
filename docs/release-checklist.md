@@ -14,7 +14,7 @@
 ## Demo environment
 
 - [x] Production frontend deployed (Vercel, `ai-voice-agent` project).
-- [ ] Backend deployed to always-on Render service.
+- [ ] Backend deployed to always-on Railway service.
 - [x] MongoDB IP access and database user are configured.
 - [ ] Vapi saved assistant, tools, number, and HMAC credential are configured.
 - [x] Audio recording is disabled by default (`recordingEnabled: false`).
