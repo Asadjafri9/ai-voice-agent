@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ErrorState, ListSkeleton, PageHeader } from "@/components/states";
+import { ErrorState, ListSkeleton, PageHeader, PollStatus } from "@/components/states";
 import { useToast } from "@/components/toaster";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Field, Input, Textarea } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
@@ -16,7 +16,7 @@ export default function SettingsPage() {
   const [savingVoice, setSavingVoice] = useState(false);
 
   const fetcher = useCallback(() => api.get<{ business: Business }>("/business"), []);
-  const { data, loading, error, refresh } = usePolling(fetcher, 30000, "business");
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 30000, "business");
 
   useEffect(() => {
     if (!data) return;
@@ -70,7 +70,11 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <PageHeader title="Settings" description="Business details the receptionist reads on every call." />
+      <PageHeader
+        title="Settings"
+        description="Business details the receptionist reads on every call."
+        actions={<PollStatus lastUpdated={lastUpdated} degraded={degraded} refreshing={refreshing} onRefresh={() => void refresh()} />}
+      />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { CircleAlert, Inbox, RefreshCw } from "lucide-react";
 import { Badge, Button, Skeleton } from "@/components/ui";
 import { outcomeLabel, titleCase } from "@/lib/format";
@@ -109,6 +109,16 @@ export function PollStatus({
   refreshing?: boolean;
   onRefresh?: () => void;
 }) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((n) => n + 1), 10000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const ago = lastUpdated ? Math.max(0, Math.round((Date.now() - lastUpdated.getTime()) / 1000)) : null;
+  const label =
+    ago === null ? null : ago < 10 ? "Updated just now" : ago < 60 ? `Updated ${ago}s ago` : `Updated ${Math.floor(ago / 60)}m ago`;
+
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       {degraded ? (
@@ -118,10 +128,14 @@ export function PollStatus({
         >
           <CircleAlert className="h-3.5 w-3.5" aria-hidden /> Updates paused
         </span>
-      ) : refreshing ? (
-        <span role="status">Updating…</span>
       ) : (
-        lastUpdated && <span role="status">Updated just now</span>
+        <span role="status" className="inline-flex items-center gap-1.5">
+          <span className="relative flex h-1.5 w-1.5" aria-hidden>
+            <span className={cn("absolute h-full w-full rounded-full bg-emerald-400", refreshing && "animate-ping")} />
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          </span>
+          {refreshing ? "Updating…" : label ? `${label} · auto` : "Live"}
+        </span>
       )}
       {onRefresh && (
         <Button variant="ghost" className="h-7 px-2 text-xs" onClick={onRefresh} aria-label="Refresh now">

@@ -2,7 +2,7 @@
 
 import { useCallback, useState, type FormEvent } from "react";
 import { Wrench } from "lucide-react";
-import { EmptyState, ErrorState, ListSkeleton, PageHeader } from "@/components/states";
+import { EmptyState, ErrorState, ListSkeleton, PageHeader, PollStatus } from "@/components/states";
 import { useToast } from "@/components/toaster";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Field, Input, Textarea } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
@@ -19,7 +19,7 @@ export default function ServicesPage() {
   const [saving, setSaving] = useState(false);
 
   const fetcher = useCallback(() => api.get<{ services: Service[] }>("/services"), []);
-  const { data, loading, error, refresh } = usePolling(fetcher, 5000, "services");
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 5000, "services");
 
   async function createService(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,9 +58,12 @@ export default function ServicesPage() {
         title="Services"
         description="The receptionist only books services listed here."
         actions={
-          <Button onClick={() => setShowForm((current) => !current)} variant={showForm ? "outline" : "primary"}>
-            {showForm ? "Close form" : "Add service"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <PollStatus lastUpdated={lastUpdated} degraded={degraded} refreshing={refreshing} onRefresh={() => void refresh()} />
+            <Button onClick={() => setShowForm((current) => !current)} variant={showForm ? "outline" : "primary"}>
+              {showForm ? "Close form" : "Add service"}
+            </Button>
+          </div>
         }
       />
 

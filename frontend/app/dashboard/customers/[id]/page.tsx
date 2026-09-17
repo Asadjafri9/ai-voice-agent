@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback } from "react";
 import { ArrowLeft } from "lucide-react";
-import { EmptyState, ErrorState, ListSkeleton, PageHeader, StatusBadge } from "@/components/states";
+import { EmptyState, ErrorState, ListSkeleton, PageHeader, PollStatus, StatusBadge } from "@/components/states";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
 import { api } from "@/lib/api";
@@ -17,7 +17,7 @@ export default function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>();
 
   const fetcher = useCallback(() => api.get<Detail>(`/customers/${id}`), [id]);
-  const { data, loading, error, refresh } = usePolling(fetcher, 5000, `customer:${id}`);
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 5000, `customer:${id}`);
 
   if (loading && !data) return <ListSkeleton rows={6} />;
   if (error && !data) return <ErrorState message={error} onRetry={refresh} />;
@@ -34,7 +34,11 @@ export default function CustomerDetailPage() {
         <ArrowLeft className="h-4 w-4" aria-hidden /> Back to customers
       </Link>
 
-      <PageHeader title={customer.name || "Customer"} description={customer.phone} />
+      <PageHeader
+        title={customer.name || "Customer"}
+        description={customer.phone}
+        actions={<PollStatus lastUpdated={lastUpdated} degraded={degraded} refreshing={refreshing} onRefresh={() => void refresh()} />}
+      />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card>

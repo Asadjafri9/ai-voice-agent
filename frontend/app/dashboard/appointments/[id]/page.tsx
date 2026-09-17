@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { ConfirmDialog } from "@/components/dialog";
-import { ErrorState, ListSkeleton, PageHeader, StatusBadge } from "@/components/states";
+import { ErrorState, ListSkeleton, PageHeader, PollStatus, StatusBadge } from "@/components/states";
 import { useToast } from "@/components/toaster";
 import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
@@ -27,7 +27,7 @@ export default function AppointmentDetailPage() {
   const [confirmCancel, setConfirmCancel] = useState(false);
 
   const fetcher = useCallback(() => api.get<Detail>(`/appointments/${id}`), [id]);
-  const { data, loading, error, refresh } = usePolling(fetcher, 5000, `appt:${id}`);
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 5000, `appt:${id}`);
 
   async function setStatus(status: string) {
     setUpdating(true);
@@ -66,6 +66,7 @@ export default function AppointmentDetailPage() {
         description={`${appointment.label ?? formatDateTimeInZone(appointment.start_at, tz)} · ${tzName(tz)}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <PollStatus lastUpdated={lastUpdated} degraded={degraded} refreshing={refreshing} onRefresh={() => void refresh()} />
             <StatusBadge status={appointment.status} />
             {canAct && (
               <>
