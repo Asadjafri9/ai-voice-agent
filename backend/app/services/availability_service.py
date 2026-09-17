@@ -43,8 +43,12 @@ async def get_available_slots(
             raise validation_error("INVALID_DATE", "Please provide a date like 2026-09-18.")
     else:
         day = today_local(tz)
-    if day < today_local(tz):
-        raise validation_error("PAST_DATE", "That date has already passed.")
+    today = today_local(tz)
+    if day < today:
+        raise validation_error(
+            "PAST_DATE",
+            f"That date has already passed. Today's date is {today.isoformat()} ({today:%A}) — retry with a date on or after today.",
+        )
 
     start_utc, end_utc = local_day_bounds(tz, day)
     now = utc_now()
