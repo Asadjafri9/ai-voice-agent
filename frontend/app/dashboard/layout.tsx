@@ -24,7 +24,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   if (checking || !session) {
     return (
       <div className="flex min-h-screen">
-        <div className="hidden w-60 border-r bg-card md:block" />
+        <div className="hidden w-60 bg-sidebar md:block" />
         <main className="flex-1 p-6">
           <Skeleton className="mb-4 h-8 w-48" />
           <Skeleton className="h-40 w-full" />
@@ -37,7 +37,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     <ToastProvider>
       <div className="flex min-h-screen">
         <Sidebar businessName={session.business_name} />
-        <main className="min-w-0 flex-1 p-4 pt-16 md:p-6 md:pt-6">{children}</main>
+        <main className="min-w-0 flex-1">
+          <div className="mx-auto w-full max-w-6xl p-4 pt-16 md:p-8 md:pt-8">{children}</div>
+        </main>
       </div>
     </ToastProvider>
   );

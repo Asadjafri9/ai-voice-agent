@@ -3,26 +3,60 @@
 @tailwind utilities;
 
 :root {
-  --background: 210 20% 98%;
+  --background: 210 40% 96.5%;
   --foreground: 222 47% 11%;
   --card: 0 0% 100%;
   --card-foreground: 222 47% 11%;
-  --primary: 221 83% 53%;
-  --primary-foreground: 210 40% 98%;
-  --secondary: 210 40% 94%;
-  --secondary-foreground: 222 47% 11%;
+  --primary: 199 89% 40%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 206 45% 93%;
+  --secondary-foreground: 222 47% 15%;
   --muted: 210 40% 94%;
-  --muted-foreground: 215 16% 47%;
-  --accent: 210 40% 94%;
-  --accent-foreground: 222 47% 11%;
+  --muted-foreground: 215 16% 44%;
+  --accent: 204 94% 93%;
+  --accent-foreground: 222 47% 15%;
   --destructive: 0 72% 51%;
-  --destructive-foreground: 210 40% 98%;
-  --border: 214 32% 91%;
-  --input: 214 32% 91%;
-  --ring: 221 83% 53%;
-  --radius: 0.5rem;
+  --destructive-foreground: 0 0% 100%;
+  --border: 214 32% 90%;
+  --input: 214 32% 88%;
+  --ring: 199 89% 40%;
+  --radius: 0.75rem;
+
+  --sidebar: 222 47% 12%;
+  --sidebar-foreground: 210 40% 92%;
+  --sidebar-muted: 217 20% 62%;
+  --sidebar-accent: 217 33% 20%;
+  --sidebar-border: 217 33% 18%;
 }
 
 body {
   @apply bg-background text-foreground antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+
+* {
+  border-color: hsl(var(--border));
+}
+
+::selection {
+  background: hsl(var(--primary) / 0.18);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: hsl(var(--muted-foreground) / 0.3);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.5);
+  background-clip: content-box;
+  border: 2px solid transparent;
 }

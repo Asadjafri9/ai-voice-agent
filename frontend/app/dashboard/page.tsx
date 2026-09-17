@@ -36,10 +36,10 @@ function callTrend(calls: Call[]) {
 }
 
 const metrics = [
-  { key: "calls", label: "Calls today", icon: PhoneCall, select: (s: Summary) => s.calls_today },
-  { key: "booked", label: "Appointments booked", icon: CalendarCheck, select: (s: Summary) => s.appointments_booked_today },
-  { key: "customers", label: "New customers", icon: UserPlus, select: (s: Summary) => s.new_customers_today },
-  { key: "rate", label: "Booking rate", icon: TrendingUp, select: (s: Summary) => formatPercent(s.booking_rate) },
+  { key: "calls", label: "Calls today", icon: PhoneCall, tile: "bg-sky-100 text-sky-600", select: (s: Summary) => s.calls_today },
+  { key: "booked", label: "Appointments booked", icon: CalendarCheck, tile: "bg-emerald-100 text-emerald-600", select: (s: Summary) => s.appointments_booked_today },
+  { key: "customers", label: "New customers", icon: UserPlus, tile: "bg-violet-100 text-violet-600", select: (s: Summary) => s.new_customers_today },
+  { key: "rate", label: "Booking rate", icon: TrendingUp, tile: "bg-amber-100 text-amber-600", select: (s: Summary) => formatPercent(s.booking_rate) },
 ] as const;
 
 export default function OverviewPage() {
@@ -69,13 +69,17 @@ export default function OverviewPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {metrics.map((metric) => (
-          <Card key={metric.key}>
-            <CardContent className="flex items-center justify-between p-5">
-              <div>
-                <p className="text-sm text-muted-foreground">{metric.label}</p>
-                <p className="mt-1 text-2xl font-semibold">{summary ? metric.select(summary) : "—"}</p>
+          <Card key={metric.key} className="transition-shadow hover:shadow-lift">
+            <CardContent className="flex items-center gap-4 p-5">
+              <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${metric.tile}`}>
+                <metric.icon className="h-5 w-5" aria-hidden />
               </div>
-              <metric.icon className="h-5 w-5 text-muted-foreground" aria-hidden />
+              <div className="min-w-0">
+                <p className="truncate text-sm text-muted-foreground">{metric.label}</p>
+                <p className="mt-0.5 text-2xl font-semibold tabular-nums tracking-tight">
+                  {summary ? metric.select(summary) : "—"}
+                </p>
+              </div>
             </CardContent>
           </Card>
         ))}
