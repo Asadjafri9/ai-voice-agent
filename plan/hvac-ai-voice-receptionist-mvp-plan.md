@@ -700,7 +700,7 @@ Requirements:
 - Redact phone, address, transcript, tokens, and secrets from normal logs.
 - Store secrets only in platform environment settings.
 - Use separate credentials for development and production.
-- Rotate the session-signing and Vapi secrets after any accidental exposure.
+- If a session token is accidentally exposed, revoke that session; rotate Vapi secrets after any accidental exposure.
 - Add dependency and secret scanning in CI.
 
 ### 11.1 Data retention
@@ -797,7 +797,6 @@ FRONTEND_ORIGINS=http://localhost:3000
 MONGODB_URI=
 MONGODB_DATABASE=ai_voice_agent
 
-AUTH_SESSION_SECRET=
 AUTH_COOKIE_NAME=ai_voice_session
 AUTH_SESSION_TTL_HOURS=24
 DEMO_ADMIN_EMAIL=owner@example.com
@@ -851,7 +850,6 @@ ai-voice-agent/
 │   └── render.yaml
 ├── plan/
 ├── docs/
-├── docker-compose.yml
 ├── .github/workflows/
 ├── .gitignore
 └── README.md

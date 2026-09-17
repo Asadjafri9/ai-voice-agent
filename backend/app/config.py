@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_env: str = "development"
     api_prefix: str = "/api/v1"
-    mongodb_uri: str = "mongodb://localhost:27017/?replicaSet=rs0&directConnection=true"
+    mongodb_uri: str = ""
     mongodb_database: str = "ai_voice_agent"
     frontend_origins: str = "http://localhost:3000"
     auth_cookie_name: str = "ai_voice_session"

@@ -6,11 +6,11 @@ Initial runnable scaffold for the HVAC AI Voice Receptionist MVP. It contains a 
 
 - Node.js 20+
 - Python 3.11+
-- Docker Desktop and MongoDB running locally or a MongoDB Atlas URI
+- MongoDB Atlas cluster and database user
 
 ## Run locally
 
-1. For local transaction-capable MongoDB, run `docker compose -f backend/docker-compose.yml up -d`, then copy `backend/.env.example` to `backend/.env`. Set `MONGODB_URI=mongodb://localhost:27017/?replicaSet=rs0&directConnection=true` for this compose setup so host-side clients do not discover Docker's internal hostname. Replace the other local values as needed. Copy `frontend/.env.example` to `frontend/.env.local` if the API is not on `http://localhost:8000`.
+1. Create a MongoDB Atlas database user, allow this computer’s IP address, and copy `backend/.env.example` to `backend/.env`. Set `MONGODB_URI` to the Atlas connection string for the `ai_voice_agent` database. Copy `frontend/.env.example` to `frontend/.env.local` if the API is not on `http://localhost:8000`.
 2. Create the backend environment and install dependencies:
 
    ```bash
