@@ -331,3 +331,37 @@ async def overview(db: AsyncDatabase, business: dict, trend_days: int = 7) -> di
         "recent_calls": await _recent_calls(db, business_id, tz),
         "availability_health": await availability_service.availability_health(db, business),
     }
+
+
+async def activity(db: AsyncDatabase, business: dict, limit: int = 10) -> list[dict]:
+    """Merged feed of the most recent calls and appointments (legacy endpoint)."""
+    recent_calls = [doc async for doc in db.calls.find({"business_id": business["_id"]}).sort("started_at", -1).limit(limit)]
+    recent_appointments = [
+        doc async for doc in db.appointments.find({"business_id": business["_id"]}).sort("created_at", -1).limit(limit)
+    ]
+    items = []
+    for call in recent_calls:
+        items.append(
+            {
+                "type": "call",
+                "id": str(call["_id"]),
+                "at": call.get("started_at") or call.get("created_at"),
+                "label": f"Call {call.get('outcome', 'in progress').replace('_', ' ')}",
+                "detail": call.get("caller_phone") or "Unknown caller",
+            }
+        )
+    for appointment in recent_appointments:
+        items.append(
+            {
+                "type": "appointment",
+                "id": str(appointment["_id"]),
+                "at": appointment.get("created_at"),
+                "label": f"Appointment {appointment.get('status')}",
+                "detail": appointment.get("service_slug", "").replace("_", " "),
+            }
+        )
+    items.sort(key=lambda item: item["at"] or 0, reverse=True)
+    for item in items:
+        if item["at"]:
+            item["at"] = item["at"].isoformat()
+    return items[:limit]

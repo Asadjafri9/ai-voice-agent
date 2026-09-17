@@ -24,3 +24,13 @@ async def summary(
     date: str | None = Query(default=None, max_length=10),
 ) -> dict:
     return await dashboard_service.summary(db, ctx.business, date)
+
+
+@router.get("/dashboard/activity")
+async def activity(
+    ctx: AdminContext = Depends(get_admin_context),
+    db: AsyncDatabase = Depends(get_db),
+    limit: int = Query(default=10, ge=1, le=50),
+) -> dict:
+    """Legacy merged feed — kept for API compatibility; new clients use /overview."""
+    return {"activity": await dashboard_service.activity(db, ctx.business, limit)}
