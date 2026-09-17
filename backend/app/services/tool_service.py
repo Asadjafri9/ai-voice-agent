@@ -79,27 +79,57 @@ async def _check_service_area(db: AsyncDatabase, business: dict, call_id: str, a
 
 
 async def _get_available_slots(db: AsyncDatabase, business: dict, call_id: str, args: dict) -> dict:
+    service_slug = str(args.get("service_slug", ""))
+    requested = str(args.get("preferred_date", "")).strip() or None
     try:
         found = await availability_service.get_available_slots(
-            db,
-            business,
-            str(args.get("service_slug", "")),
-            str(args.get("preferred_date", "")),
-            limit=5,
+            db, business, service_slug, requested, limit=5
         )
     except AppError as exc:
         return _failure(exc.code, exc.message, exc.retryable)
-    if not found:
-        try:
-            await calls.merge_flags(db, business["_id"], call_id, {"no_slots": True})
-        except PyMongoError:
-            pass
+    if found:
+        return {"success": True, "slots": found[:5]}
+
+    # The requested day (or today) has no openings left — search forward so the
+    # model can offer the real next available day instead of guessing dates.
+    from app.core.time import parse_local_date, today_local
+
+    base = parse_local_date(requested) if requested else today_local(business["timezone"])
+    next_day = None
+    if base is not None:
+        for offset in range(1, 8):
+            day = base + timedelta(days=offset)
+            try:
+                found = await availability_service.get_available_slots(
+                    db, business, service_slug, day.isoformat(), limit=5
+                )
+            except AppError:
+                continue
+            if found:
+                next_day = day
+                break
+    if found and next_day is not None:
         return {
             "success": True,
-            "slots": [],
-            "message": "No open appointment times on that date. Offer a different day.",
+            "requested_date": base.isoformat(),
+            "slots": found[:5],
+            "slots_date": next_day.isoformat(),
+            "slots_date_label": f"{next_day:%A, %B} {next_day.day}",
+            "message": (
+                f"No open times on {base:%A, %B} {base.day}. "
+                f"Next availability is {next_day:%A, %B} {next_day.day} — offer these times "
+                "and always state the exact date."
+            ),
         }
-    return {"success": True, "slots": found[:5]}
+    try:
+        await calls.merge_flags(db, business["_id"], call_id, {"no_slots": True})
+    except PyMongoError:
+        pass
+    return {
+        "success": True,
+        "slots": [],
+        "message": "No open appointment times in the next week. Apologize and offer a callback instead.",
+    }
 
 
 async def _book_appointment(db: AsyncDatabase, business: dict, call_id: str, args: dict) -> dict:

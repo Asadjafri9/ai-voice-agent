@@ -36,11 +36,13 @@ async def get_available_slots(
     if not service or not service.get("active"):
         raise validation_error("UNKNOWN_SERVICE", "That service is not available.")
 
-    day = parse_local_date(preferred_date or "")
-    if day is None:
-        raise validation_error("INVALID_DATE", "Please provide a date like 2026-09-18.")
-
     tz = business["timezone"]
+    if preferred_date:
+        day = parse_local_date(preferred_date)
+        if day is None:
+            raise validation_error("INVALID_DATE", "Please provide a date like 2026-09-18.")
+    else:
+        day = today_local(tz)
     if day < today_local(tz):
         raise validation_error("PAST_DATE", "That date has already passed.")
 

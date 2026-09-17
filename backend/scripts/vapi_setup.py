@@ -51,9 +51,12 @@ TOOLS = [
                     "enum": ["ac_repair", "heating_repair", "hvac_maintenance", "replacement_estimate"],
                     "description": "Service identifier",
                 },
-                "preferred_date": {"type": "string", "description": "ISO date YYYY-MM-DD in the business timezone"},
+                "preferred_date": {
+                    "type": "string",
+                    "description": "ISO date YYYY-MM-DD in the business timezone. Omit to get the soonest available times.",
+                },
             },
-            "required": ["service_slug", "preferred_date"],
+            "required": ["service_slug"],
         },
     },
     {
