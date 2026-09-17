@@ -11,7 +11,7 @@
 | Appointments dashboard | P0 | Done | List/detail/status transitions; appears within 5s poll |
 | Calls and transcript view | P1 | Done | End-of-call report upserts one call; transcript/messages rendered safely |
 | Vapi tool endpoint | P1 | Done | Signed envelopes verified; tools return provider-shaped results |
-| Vapi phone number | P1 | Blocked on account setup | Pending live provisioning via `scripts/vapi_setup.py` |
+| Vapi phone number | P1 | Done | +1 661 463-3323 provisioned, assistant + 4 tools + structured output + HMAC credential wired to production |
 | Structured call summary | P1 | Done | Structured-output extraction + reconciliation fetch; pending state shown |
 | Services management | P1 | Done | Create/activate/deactivate in UI and API |
 | Customers page | P2 | Done | List/search/detail with appointment history |
@@ -28,5 +28,6 @@ decrement-once, tenant isolation, and signed Vapi envelopes.
 ## Deployment status
 
 - Frontend: deployed to Vercel (`ai-voice-agent` project).
-- Backend: pending Railway deploy (Nixpacks, `backend/railway.toml`, root dir `backend`).
-- Vapi: HMAC credential created; assistant/tools/number pending live server URL.
+- Backend: deployed to Railway (Dockerfile build) at `ai-voice-agent-api-production-72cf.up.railway.app`.
+- Vapi: fully provisioned — credential, 4 tools, structured output, assistant, phone number.
+- Production smoke: 13/13; signed tool-call verified end-to-end with real tenant resolution.

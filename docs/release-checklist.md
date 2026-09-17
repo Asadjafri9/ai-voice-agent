@@ -14,9 +14,9 @@
 ## Demo environment
 
 - [x] Production frontend deployed (Vercel, `ai-voice-agent` project).
-- [ ] Backend deployed to always-on Railway service.
+- [x] Backend deployed to always-on Railway service.
 - [x] MongoDB IP access and database user are configured.
-- [ ] Vapi saved assistant, tools, number, and HMAC credential are configured.
+- [x] Vapi saved assistant, tools, number, and HMAC credential are configured.
 - [x] Audio recording is disabled by default (`recordingEnabled: false`).
 - [x] Seeded availability covers the demo date (55 slots, next 30 days).
 - [x] Demo reset procedure documented (`scripts/reset_demo.py --confirm`).
