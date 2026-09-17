@@ -305,6 +305,350 @@ def test_end_of_call_report_idempotent_and_outcome():
     run(body())
 
 
+def test_status_update_uses_message_level_fields():
+    """Current Vapi status events carry `status`/times at the message level."""
+    async def body():
+        client, db = await fresh_db()
+        try:
+            business = await seed_business(db)
+            from app.integrations.vapi.messages import parse_server_message
+            from app.services.call_service import handle_status_update
+
+            payload = {
+                "message": {
+                    "type": "status-update",
+                    "status": "in-progress",
+                    "startedAt": "2026-09-17T14:00:00Z",
+                    "call": {"id": "call_status", "phoneNumberId": "pn_test", "customer": {"number": "+12145550000"}},
+                }
+            }
+            await handle_status_update(db, business, parse_server_message(payload))
+            call = await db.calls.find_one({"vapi_call_id": "call_status"})
+            assert call["status"] == "in-progress"
+            assert call["started_at"] is not None
+        finally:
+            await client.close()
+
+    run(body())
+
+
+def test_end_of_call_current_shape_hydrates_everything():
+    """Message-level lifecycle fields and {name, result} structured output."""
+    async def body():
+        client, db = await fresh_db()
+        try:
+            business = await seed_business(db)
+            from app.integrations.vapi.messages import parse_server_message
+            from app.services.call_service import handle_end_of_call_report
+
+            payload = {
+                "message": {
+                    "type": "end-of-call-report",
+                    "status": "ended",
+                    "startedAt": "2026-09-17T14:00:00Z",
+                    "endedAt": "2026-09-17T14:03:30Z",
+                    "endedReason": "customer-ended-call",
+                    "call": {"id": "call_eoc2", "phoneNumberId": "pn_test", "customer": {"number": "+12145559999"}},
+                    "artifact": {
+                        "transcript": "bot: hi\nuser: hello",
+                        "structuredOutputs": {
+                            "so_1": {
+                                "name": "call_analysis",
+                                "result": {"summary": "Asked about hours.", "primary_intent": "general_question", "requested_booking": False},
+                            }
+                        },
+                    },
+                }
+            }
+            result = await handle_end_of_call_report(db, business, parse_server_message(payload))
+            assert result["outcome"] == "information_only"
+            call = await db.calls.find_one({"vapi_call_id": "call_eoc2"})
+            assert call["status"] == "ended"
+            assert call["duration_seconds"] == 210
+            assert call["ended_reason"] == "customer-ended-call"
+            assert call["summary"] == "Asked about hours."
+            assert call["summary_status"] == "ready"
+            assert call["intent"] == "general_question"
+            assert call["transcript"] == "bot: hi\nuser: hello"
+        finally:
+            await client.close()
+
+    run(body())
+
+
+def test_out_of_order_status_and_report_converge():
+    """End-of-call before the ended status update must not lose fields."""
+    async def body():
+        client, db = await fresh_db()
+        try:
+            business = await seed_business(db)
+            from app.integrations.vapi.messages import parse_server_message
+            from app.services.call_service import handle_end_of_call_report, handle_status_update
+
+            report = {
+                "message": {
+                    "type": "end-of-call-report",
+                    "endedAt": "2026-09-17T14:03:00Z",
+                    "endedReason": "customer-ended-call",
+                    "startedAt": "2026-09-17T14:00:00Z",
+                    "call": {"id": "call_order", "phoneNumberId": "pn_test"},
+                    "artifact": {"transcript": "bot: bye"},
+                }
+            }
+            ended_status = {
+                "message": {
+                    "type": "status-update",
+                    "status": "ended",
+                    "startedAt": "2026-09-17T14:00:00Z",
+                    "endedAt": "2026-09-17T14:03:00Z",
+                    "call": {"id": "call_order", "phoneNumberId": "pn_test"},
+                }
+            }
+            await handle_end_of_call_report(db, business, parse_server_message(report))
+            await handle_status_update(db, business, parse_server_message(ended_status))
+            call = await db.calls.find_one({"vapi_call_id": "call_order"})
+            assert call["ended_at"] is not None
+            assert call["duration_seconds"] == 180
+            assert call["transcript"] == "bot: bye"
+            assert await db.calls.count_documents({}) == 1
+        finally:
+            await client.close()
+
+    run(body())
+
+
+def test_unprocessed_event_is_reprocessed_on_retry():
+    """A claimed-but-unprocessed event is a failed delivery, not a duplicate."""
+    async def body():
+        client, db = await fresh_db()
+        try:
+            business = await seed_business(db)
+            from app.repositories import integration_events
+
+            fp = integration_events.fingerprint("vapi", business["_id"], "call_x", "status-update", "ended")
+            assert await integration_events.claim(db, "vapi", business["_id"], "call_x", "status-update", fp) is True
+            # Processing "fails" — mark_processed is never called.
+            assert await integration_events.claim(db, "vapi", business["_id"], "call_x", "status-update", fp) is True
+            await integration_events.mark_processed(db, fp)
+            # Now the same delivery is a true duplicate.
+            assert await integration_events.claim(db, "vapi", business["_id"], "call_x", "status-update", fp) is False
+        finally:
+            await client.close()
+
+    run(body())
+
+
+def test_booked_count_survives_status_change():
+    """Completing an appointment must not reduce today's booked count."""
+    async def body():
+        client, db = await fresh_db()
+        try:
+            business = await seed_business(db)
+            await seed_service(db, business["_id"])
+            slot = await seed_slot(db, business["_id"])
+            result = await _booking_test_body(db, business, booking_args(slot["_id"]))
+            appointment_id = result["appointment"]["appointment_id"]
+
+            from app.services import dashboard_service
+            from app.services.booking_service import transition_status
+
+            overview = await dashboard_service.overview(db, business)
+            assert overview["today"]["appointments_booked"] == 1
+            assert overview["today"]["visits_completed"] == 0
+
+            await transition_status(db, business["_id"], appointment_id, "completed")
+
+            overview = await dashboard_service.overview(db, business)
+            assert overview["today"]["appointments_booked"] == 1  # history preserved
+            assert overview["today"]["visits_completed"] == 1
+
+            appointment = await db.appointments.find_one({"status": "completed"})
+            assert appointment["completed_at"] is not None
+            assert any(h["status"] == "completed" for h in appointment["status_history"])
+        finally:
+            await client.close()
+
+    run(body())
+
+
+def test_status_undo_clears_transition_timestamp():
+    async def body():
+        client, db = await fresh_db()
+        try:
+            business = await seed_business(db)
+            await seed_service(db, business["_id"])
+            slot = await seed_slot(db, business["_id"])
+            result = await _booking_test_body(db, business, booking_args(slot["_id"]))
+            appointment_id = result["appointment"]["appointment_id"]
+
+            from app.services.booking_service import transition_status
+
+            await transition_status(db, business["_id"], appointment_id, "no_show")
+            reverted = await transition_status(db, business["_id"], appointment_id, "confirmed")
+            assert reverted["status"] == "confirmed"
+            assert "no_show_at" not in reverted
+            # Cancelled is final — no undo.
+            cancelled = await transition_status(db, business["_id"], appointment_id, "cancelled")
+            assert cancelled["status"] == "cancelled"
+        finally:
+            await client.close()
+
+    run(body())
+
+
+def test_availability_local_time_overlap_and_hours():
+    async def body():
+        client, db = await fresh_db()
+        try:
+            business = await seed_business(db)
+            await seed_service(db, business["_id"])
+            from app.services import availability_service
+            from app.core.errors import AppError
+
+            # Pick the next Monday so working-hours checks pass.
+            from datetime import timedelta
+
+            from app.core.time import today_local
+
+            day = today_local("America/Chicago") + timedelta(days=1)
+            while day.strftime("%a").lower()[:3] not in {"mon", "sat"}:
+                day += timedelta(days=1)
+            date_str = day.isoformat()
+
+            slot = await availability_service.create_slot(
+                db, business, None, None, 1, date=date_str, start_time="09:00", end_time="11:00"
+            )
+            # 9 AM Central in September is 14:00 UTC (Mongo returns naive UTC).
+            from app.core.time import ensure_utc as _utc
+
+            assert _utc(slot["start_at"]).isoformat() == f"{date_str}T14:00:00+00:00"
+
+            # Overlap with an enabled slot is rejected.
+            try:
+                await availability_service.create_slot(
+                    db, business, None, None, 1, date=date_str, start_time="10:00", end_time="12:00"
+                )
+                assert False, "expected overlap error"
+            except AppError as exc:
+                assert exc.code == "SLOT_OVERLAP"
+
+            # Outside working hours requires an explicit override.
+            try:
+                await availability_service.create_slot(
+                    db, business, None, None, 1, date=date_str, start_time="20:00", end_time="22:00"
+                )
+                assert False, "expected working-hours error"
+            except AppError as exc:
+                assert exc.code == "OUTSIDE_WORKING_HOURS"
+            late = await availability_service.create_slot(
+                db, business, None, None, 1,
+                date=date_str, start_time="20:00", end_time="22:00", allow_outside_hours=True,
+            )
+            # 8 PM Central rolls into the next UTC day (01:00 UTC).
+            from datetime import timedelta as _td
+            from app.core.time import local_day_bounds as _bounds
+
+            local_start, _ = _bounds("America/Chicago", day)
+            assert _utc(late["start_at"]) == local_start + _td(hours=20)
+        finally:
+            await client.close()
+
+    run(body())
+
+
+def test_slot_delete_only_empty_future():
+    async def body():
+        client, db = await fresh_db()
+        try:
+            business = await seed_business(db)
+            await seed_service(db, business["_id"])
+            slot = await seed_slot(db, business["_id"])
+            booked = await _booking_test_body(db, business, booking_args(slot["_id"]))
+            assert booked["success"]
+
+            from app.services import availability_service
+            from app.core.errors import AppError
+
+            try:
+                await availability_service.delete_slot(db, business["_id"], str(slot["_id"]))
+                assert False, "expected SLOT_NOT_EMPTY"
+            except AppError as exc:
+                assert exc.code == "SLOT_NOT_EMPTY"
+
+            empty = await seed_slot(db, business["_id"], hours_ahead=72)
+            await availability_service.delete_slot(db, business["_id"], str(empty["_id"]))
+            assert await db.availability_slots.find_one({"_id": empty["_id"]}) is None
+        finally:
+            await client.close()
+
+    run(body())
+
+
+def test_repeating_preview_and_idempotent_create():
+    async def body():
+        client, db = await fresh_db()
+        try:
+            business = await seed_business(db)
+            await seed_service(db, business["_id"])
+            from app.services import availability_service
+
+            class Req:
+                weekdays = ["mon", "wed"]
+                start_time = "08:00"
+                end_time = "12:00"
+                slot_minutes = 120
+                capacity = 1
+                weeks = 2
+
+            preview = await availability_service.repeating_preview(db, business, Req())
+            assert preview["create"], "expected creatable slots"
+            total_create = len(preview["create"])
+
+            result = await availability_service.repeating_create(db, business, Req())
+            assert result["created"] == total_create
+
+            # Retrying must not duplicate — everything is now "exists"/conflict.
+            second = await availability_service.repeating_create(db, business, Req())
+            assert second["created"] == 0
+        finally:
+            await client.close()
+
+    run(body())
+
+
+def test_appointment_scoped_listing_with_customer():
+    async def body():
+        client, db = await fresh_db()
+        try:
+            business = await seed_business(db)
+            await seed_service(db, business["_id"])
+            slot = await seed_slot(db, business["_id"], hours_ahead=48)
+            await _booking_test_body(db, business, booking_args(slot["_id"]))
+
+            from app.services import appointment_service
+
+            result = await appointment_service.list_scoped(db, business, "upcoming")
+            assert len(result["appointments"]) == 1
+            row = result["appointments"][0]
+            assert row["customer_name"] == "John Smith"
+            assert row["customer_phone"] == "+12145551234"
+            assert row["issue"] == "AC blowing warm air"
+            assert row["service_address"]["zip_code"] == "75201"
+            assert row["source_label"] == "AI receptionist"
+
+            counts = await appointment_service.scope_counts(db, business)
+            assert counts["upcoming"] == 1 and counts["all"] == 1
+
+            searched = await appointment_service.list_scoped(db, business, "all", search="555-1234")
+            assert len(searched["appointments"]) == 1
+            missed = await appointment_service.list_scoped(db, business, "all", search="nobody")
+            assert missed["appointments"] == []
+        finally:
+            await client.close()
+
+    run(body())
+
+
 def test_session_lifecycle_against_db():
     async def body():
         client, db = await fresh_db()

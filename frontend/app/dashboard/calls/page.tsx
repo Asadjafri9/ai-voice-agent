@@ -7,20 +7,18 @@ import { EmptyState, ErrorState, ListSkeleton, OutcomeBadge, PageHeader, PollSta
 import { Button, Card, CardContent, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
 import { api } from "@/lib/api";
-import { formatDateTime, formatDuration, titleCase } from "@/lib/format";
-import type { Call } from "@/types";
+import { formatDateTime, formatDuration, formatPhone, OUTCOME_LABELS } from "@/lib/format";
+import type { Call, CallsResponse } from "@/types";
 
-const OUTCOMES = [
-  "appointment_booked",
-  "information_only",
-  "unsupported_service_area",
-  "no_available_slot",
-  "caller_disconnected",
-  "booking_failed",
-  "safety_redirect",
+const OUTCOME_FILTERS = [
+  { value: "", label: "All" },
+  { value: "processing", label: "Processing" },
+  { value: "appointment_booked", label: "Appointment booked" },
+  { value: "information_only", label: "Information only" },
+  { value: "booking_failed", label: "Could not book" },
+  { value: "caller_disconnected", label: "Disconnected" },
+  { value: "safety_redirect", label: "Safety redirect" },
 ];
-
-type CallsResponse = { calls: Call[]; next_cursor: string | null };
 
 export default function CallsPage() {
   const [outcome, setOutcome] = useState("");
@@ -30,21 +28,21 @@ export default function CallsPage() {
 
   const fetcher = useCallback(async () => {
     const params = new URLSearchParams({ limit: "25" });
-    if (outcome) params.set("outcome", outcome);
+    if (outcome && outcome !== "processing") params.set("outcome", outcome);
     const data = await api.get<CallsResponse>(`/calls?${params}`);
     setCursor(data.next_cursor);
     setOlder([]);
     return data.calls;
   }, [outcome]);
 
-  const { data, loading, error, degraded, lastUpdated, refresh } = usePolling(fetcher);
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher);
 
   async function loadMore() {
     if (!cursor) return;
     setLoadingMore(true);
     try {
       const params = new URLSearchParams({ limit: "25", cursor });
-      if (outcome) params.set("outcome", outcome);
+      if (outcome && outcome !== "processing") params.set("outcome", outcome);
       const data = await api.get<CallsResponse>(`/calls?${params}`);
       setOlder((current) => [...current, ...data.calls]);
       setCursor(data.next_cursor);
@@ -53,14 +51,18 @@ export default function CallsPage() {
     }
   }
 
-  const calls = [...(data ?? []), ...older];
+  const allCalls = [...(data ?? []), ...older];
+  // "Processing" is a client-side filter: calls without a trusted end time.
+  const calls = outcome === "processing" ? allCalls.filter((c) => !c.ended_at) : allCalls;
 
   return (
     <div>
       <PageHeader
         title="Calls"
-        description="Every inbound call handled by the AI receptionist."
-        actions={<PollStatus lastUpdated={lastUpdated} degraded={degraded} />}
+        description="Call history, outcomes, summaries, and transcripts."
+        actions={
+          <PollStatus lastUpdated={lastUpdated} degraded={degraded} refreshing={refreshing} onRefresh={() => void refresh()} />
+        }
       />
 
       <div className="mb-4 flex items-center gap-2">
@@ -73,10 +75,9 @@ export default function CallsPage() {
           onChange={(event) => setOutcome(event.target.value)}
           className="h-9 rounded-md border border-input bg-card px-3 text-sm"
         >
-          <option value="">All</option>
-          {OUTCOMES.map((value) => (
-            <option key={value} value={value}>
-              {titleCase(value)}
+          {OUTCOME_FILTERS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
             </option>
           ))}
         </select>
@@ -102,7 +103,6 @@ export default function CallsPage() {
                     <TableHead>Caller</TableHead>
                     <TableHead>Started</TableHead>
                     <TableHead>Duration</TableHead>
-                    <TableHead>Intent</TableHead>
                     <TableHead>Outcome</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -111,14 +111,20 @@ export default function CallsPage() {
                     <TableRow key={call.id}>
                       <TableCell>
                         <Link href={`/dashboard/calls/${call.id}`} className="font-medium text-primary hover:underline">
-                          {call.caller_phone ?? "Unknown caller"}
+                          {formatPhone(call.caller_phone)}
                         </Link>
                       </TableCell>
-                      <TableCell>{formatDateTime(call.started_at)}</TableCell>
+                      <TableCell>{formatDateTime(call.started_at ?? call.created_at)}</TableCell>
                       <TableCell>{formatDuration(call.duration_seconds)}</TableCell>
-                      <TableCell>{titleCase(call.intent)}</TableCell>
                       <TableCell>
-                        <OutcomeBadge outcome={call.outcome} />
+                        {call.ended_at ? (
+                          <OutcomeBadge outcome={call.outcome} />
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-sm text-amber-700" role="status">
+                            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-hidden />
+                            Processing…
+                          </span>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}

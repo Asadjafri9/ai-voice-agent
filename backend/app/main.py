@@ -35,6 +35,18 @@ async def _transcript_retention_loop() -> None:
             logger.warning("transcript retention sweep failed")
 
 
+async def _reconcile_loop() -> None:
+    """Backfill once at boot, then repair incomplete calls every five minutes."""
+    from app.services import reconcile_service
+
+    while True:
+        try:
+            await reconcile_service.reconcile_all_businesses(get_database())
+        except Exception:
+            logger.warning("call reconciliation sweep failed")
+        await asyncio.sleep(300)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await connect()
@@ -43,10 +55,12 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("index creation failed at startup")
     retention_task = asyncio.create_task(_transcript_retention_loop())
+    reconcile_task = asyncio.create_task(_reconcile_loop())
     yield
-    retention_task.cancel()
-    with suppress(asyncio.CancelledError):
-        await retention_task
+    for task in (retention_task, reconcile_task):
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
     await close()
 
 

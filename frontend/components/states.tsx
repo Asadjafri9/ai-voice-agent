@@ -3,8 +3,9 @@
 import type { ReactNode } from "react";
 import { CircleAlert, Inbox, RefreshCw } from "lucide-react";
 import { Badge, Button, Skeleton } from "@/components/ui";
-import { titleCase } from "@/lib/format";
+import { outcomeLabel, titleCase } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import type { SlotState } from "@/types";
 
 const outcomeVariants: Record<string, "success" | "warning" | "destructive" | "muted" | "info" | "default"> = {
   appointment_booked: "success",
@@ -18,7 +19,7 @@ const outcomeVariants: Record<string, "success" | "warning" | "destructive" | "m
 };
 
 export function OutcomeBadge({ outcome }: { outcome?: string }) {
-  return <Badge variant={outcomeVariants[outcome ?? "unknown"] ?? "muted"}>{titleCase(outcome ?? "in progress")}</Badge>;
+  return <Badge variant={outcomeVariants[outcome ?? "unknown"] ?? "muted"}>{outcomeLabel(outcome)}</Badge>;
 }
 
 const statusVariants: Record<string, "success" | "warning" | "destructive" | "muted" | "info"> = {
@@ -28,16 +29,41 @@ const statusVariants: Record<string, "success" | "warning" | "destructive" | "mu
   no_show: "warning",
 };
 
+const STATUS_LABELS: Record<string, string> = {
+  confirmed: "Confirmed",
+  cancelled: "Cancelled",
+  completed: "Completed",
+  no_show: "No-show",
+};
+
 export function StatusBadge({ status }: { status?: string }) {
-  return <Badge variant={statusVariants[status ?? ""] ?? "muted"}>{titleCase(status)}</Badge>;
+  return <Badge variant={statusVariants[status ?? ""] ?? "muted"}>{STATUS_LABELS[status ?? ""] ?? titleCase(status)}</Badge>;
 }
 
-export function EmptyState({ title, hint, icon }: { title: string; hint?: string; icon?: ReactNode }) {
+const slotStateVariants: Record<SlotState, "success" | "warning" | "muted"> = {
+  open: "success",
+  full: "warning",
+  closed: "muted",
+};
+
+const slotStateLabels: Record<SlotState, string> = {
+  open: "Open",
+  full: "Full",
+  closed: "Closed",
+};
+
+export function SlotBadge({ state }: { state?: SlotState }) {
+  const resolved = state ?? "open";
+  return <Badge variant={slotStateVariants[resolved]}>{slotStateLabels[resolved]}</Badge>;
+}
+
+export function EmptyState({ title, hint, icon, action }: { title: string; hint?: string; icon?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-2 py-12 text-center">
       <div className="text-muted-foreground">{icon ?? <Inbox className="h-8 w-8" aria-hidden />}</div>
       <p className="text-sm font-medium">{title}</p>
       {hint && <p className="max-w-sm text-sm text-muted-foreground">{hint}</p>}
+      {action}
     </div>
   );
 }
@@ -68,24 +94,40 @@ export function PageHeader({ title, description, actions }: { title: string; des
   );
 }
 
+/**
+ * One calm update state instead of a ticking seconds timestamp:
+ * "Updated just now", "Updating…", or "Updates paused — Retry".
+ */
 export function PollStatus({
   lastUpdated,
   degraded,
+  refreshing = false,
+  onRefresh,
 }: {
   lastUpdated: Date | null;
   degraded: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-      {degraded && (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-1 font-medium text-amber-800" role="status">
-          <CircleAlert className="h-3.5 w-3.5" aria-hidden /> Live updates paused — retrying
+    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      {degraded ? (
+        <span
+          className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-1 font-medium text-amber-800"
+          role="status"
+        >
+          <CircleAlert className="h-3.5 w-3.5" aria-hidden /> Updates paused
         </span>
+      ) : refreshing ? (
+        <span role="status">Updating…</span>
+      ) : (
+        lastUpdated && <span role="status">Updated just now</span>
       )}
-      {lastUpdated && (
-        <span>
-          Last updated {lastUpdated.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" })}
-        </span>
+      {onRefresh && (
+        <Button variant="ghost" className="h-7 px-2 text-xs" onClick={onRefresh} aria-label="Refresh now">
+          <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} aria-hidden />
+          {degraded ? "Retry" : "Refresh"}
+        </Button>
       )}
     </div>
   );

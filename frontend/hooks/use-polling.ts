@@ -8,6 +8,7 @@ export type PollingState<T> = {
   error: string | null;
   lastUpdated: Date | null;
   degraded: boolean;
+  refreshing: boolean;
   refresh: () => Promise<void>;
 };
 
@@ -21,11 +22,13 @@ export function usePolling<T>(fetcher: () => Promise<T>, intervalMs = 5000): Pol
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [degraded, setDegraded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const failures = useRef(0);
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
 
   const refresh = useCallback(async () => {
+    setRefreshing(true);
     try {
       const result = await fetcherRef.current();
       failures.current = 0;
@@ -39,6 +42,7 @@ export function usePolling<T>(fetcher: () => Promise<T>, intervalMs = 5000): Pol
       setError(err instanceof Error ? err.message : "Unable to load data.");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -63,5 +67,5 @@ export function usePolling<T>(fetcher: () => Promise<T>, intervalMs = 5000): Pol
     };
   }, [intervalMs, refresh]);
 
-  return { data, loading, error, lastUpdated, degraded, refresh };
+  return { data, loading, error, lastUpdated, degraded, refreshing, refresh };
 }

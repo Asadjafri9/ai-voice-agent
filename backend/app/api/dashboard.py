@@ -7,6 +7,16 @@ from app.services import dashboard_service
 router = APIRouter(tags=["dashboard"])
 
 
+@router.get("/dashboard/overview")
+async def overview(
+    ctx: AdminContext = Depends(get_admin_context),
+    db: AsyncDatabase = Depends(get_db),
+    trend_days: int = Query(default=7, ge=1, le=30),
+) -> dict:
+    """One consistent overview payload aggregated against business-local days."""
+    return await dashboard_service.overview(db, ctx.business, trend_days)
+
+
 @router.get("/dashboard/summary")
 async def summary(
     ctx: AdminContext = Depends(get_admin_context),
@@ -14,12 +24,3 @@ async def summary(
     date: str | None = Query(default=None, max_length=10),
 ) -> dict:
     return await dashboard_service.summary(db, ctx.business, date)
-
-
-@router.get("/dashboard/activity")
-async def activity(
-    ctx: AdminContext = Depends(get_admin_context),
-    db: AsyncDatabase = Depends(get_db),
-    limit: int = Query(default=10, ge=1, le=50),
-) -> dict:
-    return {"activity": await dashboard_service.activity(db, ctx.business, limit)}

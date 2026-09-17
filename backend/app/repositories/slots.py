@@ -84,6 +84,25 @@ async def list_range(
     return [doc async for doc in cursor]
 
 
+async def find_overlap(db: AsyncDatabase, business_id, start_utc: datetime, end_utc: datetime) -> dict | None:
+    """Any enabled slot that intersects the window blocks creation."""
+    return await db.availability_slots.find_one(
+        {
+            "business_id": business_id,
+            "enabled": True,
+            "start_at": {"$lt": end_utc},
+            "end_at": {"$gt": start_utc},
+        }
+    )
+
+
+async def delete_slot(db: AsyncDatabase, business_id, slot_id) -> bool:
+    result = await db.availability_slots.delete_one(
+        {"_id": ObjectId(slot_id), "business_id": business_id}
+    )
+    return result.deleted_count == 1
+
+
 async def try_increment(
     db: AsyncDatabase, business_id, slot_id, session: AsyncClientSession | None = None
 ) -> bool:

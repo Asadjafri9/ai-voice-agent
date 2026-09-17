@@ -43,6 +43,14 @@ async def ensure_indexes(db: AsyncDatabase) -> None:
         name="business_start_status",
     )
     await db.appointments.create_index(
+        [("business_id", 1), ("status", 1), ("start_at", 1)],
+        name="business_status_start",
+    )
+    await db.appointments.create_index(
+        [("business_id", 1), ("created_at", -1)],
+        name="business_created",
+    )
+    await db.appointments.create_index(
         [("business_id", 1), ("customer_id", 1), ("created_at", -1)],
         name="business_customer_created",
     )
@@ -53,6 +61,16 @@ async def ensure_indexes(db: AsyncDatabase) -> None:
     await db.calls.create_index(
         [("business_id", 1), ("started_at", -1)], name="business_started"
     )
+    await db.calls.create_index(
+        [("business_id", 1), ("created_at", -1)], name="business_call_created"
+    )
+    await db.calls.create_index(
+        [("business_id", 1), ("outcome", 1)], name="business_outcome"
+    )
 
     await db.integration_events.create_index("fingerprint", unique=True, name="fingerprint_unique")
     await db.integration_events.create_index("expires_at", expireAfterSeconds=0, name="events_ttl")
+    await db.integration_events.create_index(
+        [("business_id", 1), ("processed", 1), ("received_at", -1)],
+        name="business_unprocessed",
+    )

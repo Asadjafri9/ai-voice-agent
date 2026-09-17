@@ -1,7 +1,10 @@
+import base64
+import json
+
 from bson import ObjectId
 from pymongo.asynchronous.database import AsyncDatabase
 
-from app.core.time import utc_now
+from app.core.time import ensure_utc, parse_instant, utc_now
 from app.repositories.customers import decode_cursor, encode_cursor
 
 
@@ -47,17 +50,59 @@ async def merge_flags(db: AsyncDatabase, business_id, vapi_call_id: str, flags: 
     await set_fields(db, business_id, vapi_call_id, flag_fields)
 
 
+def _decode_call_cursor(cursor: str | None):
+    """Call cursors encode the (sort_key, _id) pair for stable pagination."""
+    if not cursor:
+        return None
+    try:
+        data = json.loads(base64.urlsafe_b64decode(cursor.encode()).decode())
+        return parse_instant(data.get("k")), ObjectId(data["id"])
+    except Exception:
+        # Legacy cursors only held the _id.
+        last_id = decode_cursor(cursor)
+        return (None, last_id) if last_id else None
+
+
+def _encode_call_cursor(doc: dict) -> str:
+    key = ensure_utc(doc["_sort"]).isoformat()
+    return base64.urlsafe_b64encode(json.dumps({"k": key, "id": str(doc["_id"])}).encode()).decode()
+
+
 async def list_calls(
     db: AsyncDatabase, business_id, cursor: str | None, outcome: str | None, limit: int
 ) -> tuple[list[dict], str | None]:
+    """Most recent trusted start time first (falls back to creation time)."""
     query: dict = {"business_id": business_id}
-    last_id = decode_cursor(cursor)
-    if last_id:
-        query["_id"] = {"$lt": last_id}
     if outcome:
         query["outcome"] = outcome
-    docs = [doc async for doc in db.calls.find(query).sort("_id", -1).limit(limit + 1)]
-    next_cursor = encode_cursor(docs[limit - 1]["_id"]) if len(docs) > limit else None
+
+    decoded = _decode_call_cursor(cursor)
+    pipeline: list[dict] = [
+        {"$match": query},
+        {"$addFields": {"_sort": {"$ifNull": ["$started_at", "$created_at"]}}},
+    ]
+    if decoded and decoded[1] is not None:
+        key, last_id = decoded
+        if key is not None:
+            pipeline.append(
+                {
+                    "$match": {
+                        "$or": [
+                            {"_sort": {"$lt": key}},
+                            {"_sort": key, "_id": {"$lt": last_id}},
+                        ]
+                    }
+                }
+            )
+        else:
+            pipeline.append({"$match": {"_id": {"$lt": last_id}}})
+    pipeline += [{"$sort": {"_sort": -1, "_id": -1}}, {"$limit": limit + 1}]
+
+    cursor = await db.calls.aggregate(pipeline)
+    docs = [doc async for doc in cursor]
+    next_cursor = _encode_call_cursor(docs[limit - 1]) if len(docs) > limit else None
+    for doc in docs:
+        doc.pop("_sort", None)
     return docs[:limit], next_cursor
 
 

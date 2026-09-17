@@ -21,9 +21,9 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-  { href: "/dashboard/calls", label: "Calls", icon: PhoneCall },
   { href: "/dashboard/appointments", label: "Appointments", icon: CalendarCheck },
   { href: "/dashboard/availability", label: "Availability", icon: CalendarClock },
+  { href: "/dashboard/calls", label: "Calls", icon: PhoneCall },
   { href: "/dashboard/customers", label: "Customers", icon: Users },
   { href: "/dashboard/services", label: "Services", icon: Wrench },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },

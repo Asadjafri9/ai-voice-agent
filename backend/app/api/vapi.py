@@ -75,15 +75,18 @@ async def vapi_server(request: Request, db: AsyncDatabase = Depends(get_db)):
     if message.type == "status-update":
         try:
             await call_service.handle_status_update(db, business, message)
-        except PyMongoError:
-            logger.warning("status update persistence failed", extra={"vapi_call_id": message.call_id})
+        except PyMongoError as exc:
+            # Retryable failure: Vapi retries 5xx, so the event is not lost.
+            logger.error("status update persistence failed", extra={"vapi_call_id": message.call_id})
+            raise AppError("SERVICE_UNAVAILABLE", "Call update could not be saved.", http_status=503, retryable=True) from exc
         return ACK
 
     if message.type == "end-of-call-report":
         try:
             await call_service.handle_end_of_call_report(db, business, message)
-        except PyMongoError:
+        except PyMongoError as exc:
             logger.error("end-of-call persistence failed", extra={"vapi_call_id": message.call_id})
+            raise AppError("SERVICE_UNAVAILABLE", "Call report could not be saved.", http_status=503, retryable=True) from exc
         return ACK
 
     # Other lifecycle/informational events are acknowledged without work.

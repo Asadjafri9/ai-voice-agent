@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback } from "react";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { useCallback, useState } from "react";
+import { ArrowLeft, ArrowRight, RefreshCw } from "lucide-react";
 import { EmptyState, ErrorState, ListSkeleton, OutcomeBadge, PageHeader, PollStatus } from "@/components/states";
-import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
+import { useToast } from "@/components/toaster";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
-import { api } from "@/lib/api";
-import { formatDateTime, formatDuration, titleCase } from "@/lib/format";
+import { api, ApiRequestError } from "@/lib/api";
+import { formatDateTime, formatDuration, formatPhone, titleCase } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { CallDetail } from "@/types";
 
@@ -26,9 +27,24 @@ function transcriptLines(transcript?: string): { role: string; text: string }[] 
 
 export default function CallDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const { toast } = useToast();
+  const [syncing, setSyncing] = useState(false);
 
   const fetcher = useCallback(() => api.get<CallDetail>(`/calls/${id}`), [id]);
-  const { data, loading, error, degraded, lastUpdated, refresh } = usePolling(fetcher);
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher);
+
+  async function retrySync() {
+    setSyncing(true);
+    try {
+      const result = await api.post<{ synced: boolean }>(`/calls/${id}/resync`);
+      toast(result.synced ? "Call details refreshed." : "The call provider has no new details yet.", "success");
+      await refresh();
+    } catch (err) {
+      toast(err instanceof ApiRequestError ? err.message : "Unable to sync the call.", "error");
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   if (loading && !data) return <ListSkeleton rows={6} />;
   if (error && !data) return <ErrorState message={error} onRetry={refresh} />;
@@ -37,6 +53,7 @@ export default function CallDetailPage() {
   const { call, appointment, derived_outcome } = data;
   const lines = transcriptLines(call.transcript);
   const messages = call.messages?.filter((m) => m.message || m.content) ?? [];
+  const inProgress = !call.ended_at;
 
   return (
     <div>
@@ -48,10 +65,23 @@ export default function CallDetailPage() {
       </Link>
 
       <PageHeader
-        title={call.caller_phone ?? "Call detail"}
+        title={formatPhone(call.caller_phone)}
         description={formatDateTime(call.started_at)}
-        actions={<PollStatus lastUpdated={lastUpdated} degraded={degraded} />}
+        actions={<PollStatus lastUpdated={lastUpdated} degraded={degraded} refreshing={refreshing} onRefresh={() => void refresh()} />}
       />
+
+      {call.delayed && (
+        <div
+          className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300/60 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          role="alert"
+        >
+          <span className="flex-1 font-medium">Some call details are delayed.</span>
+          <Button variant="outline" className="h-8" onClick={() => void retrySync()} disabled={syncing}>
+            <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin")} aria-hidden />
+            {syncing ? "Syncing…" : "Retry sync"}
+          </Button>
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card>
@@ -59,12 +89,14 @@ export default function CallDetailPage() {
             <CardTitle>Outcome</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3 text-sm">
-            <div className="flex items-center gap-2">
+            {inProgress ? (
+              <span className="inline-flex items-center gap-1.5 text-sm font-medium text-amber-700" role="status">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-hidden />
+                Call in progress…
+              </span>
+            ) : (
               <OutcomeBadge outcome={derived_outcome || call.outcome} />
-              {call.outcome && call.outcome !== derived_outcome && (
-                <span className="text-xs text-muted-foreground">(reported: {titleCase(call.outcome)})</span>
-              )}
-            </div>
+            )}
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
               <dt className="text-muted-foreground">Duration</dt>
               <dd>{formatDuration(call.duration_seconds)}</dd>
@@ -120,9 +152,7 @@ export default function CallDetailPage() {
                         isCaller ? "bg-muted" : "bg-primary/10",
                       )}
                     >
-                      {line.role && (
-                        <p className="mb-0.5 text-xs font-medium text-muted-foreground">{line.role}</p>
-                      )}
+                      {line.role && <p className="mb-0.5 text-xs font-medium text-muted-foreground">{line.role}</p>}
                       <p>{line.text}</p>
                     </div>
                   </li>

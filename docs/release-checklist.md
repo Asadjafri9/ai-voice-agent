@@ -10,6 +10,12 @@
 - [x] Invalid login does not reveal whether an email exists.
 - [x] Booking transaction and duplicate retry tests pass.
 - [x] Vapi signature rejection tests pass.
+- [x] Vapi payload normalization fixtures pass (message-level + call-level fields, wrapped structured output).
+- [x] Lifecycle persistence failures return retryable 5xx and events are re-claimable.
+- [x] Booked count unchanged after an appointment is completed.
+- [x] Availability validation: business-timezone conversion, overlap, working hours, minimum duration.
+- [x] `GET /dashboard/overview` contract test passes.
+- [x] Frontend production build passes (`npm run build`).
 
 ## Demo environment
 
@@ -32,6 +38,10 @@
 - [ ] Caller refusal creates no appointment.
 - [ ] Safety redirect creates no appointment.
 - [ ] Call, transcript, summary, and appointment appear in the dashboard.
+- [ ] Booked count stays correct after a booked visit is marked completed.
+- [ ] A processing call row appears at call start and resolves to a final outcome.
+- [ ] Overview, Calls, Appointments, and Availability agree on both bookings.
+- [ ] A slot closed to new bookings keeps its existing appointments.
 
 ## Demo rehearsal procedure
 

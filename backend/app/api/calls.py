@@ -1,19 +1,35 @@
 import logging
 
-import httpx
 from fastapi import APIRouter, Depends, Query
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.api.deps import AdminContext, get_admin_context, get_db
 from app.core.errors import not_found
-from app.integrations.vapi.client import get_call as vapi_get_call
+from app.core.time import ensure_utc, utc_now
 from app.repositories import appointments, calls
 from app.schemas.common import public_doc
+from app.services import reconcile_service
 from app.services.call_service import derive_outcome
 
 logger = logging.getLogger("app.calls")
 
 router = APIRouter(tags=["calls"])
+
+# A call whose final details are still missing this long after it started is
+# shown as delayed and offered a manual retry.
+DELAYED_AFTER_SECONDS = 120
+
+
+def _call_view(doc: dict, drop: tuple[str, ...] = ("transcript", "messages", "structured_output")) -> dict:
+    view = public_doc(doc, drop=drop)
+    started_or_created = doc.get("started_at") or doc.get("created_at")
+    view["final_pending"] = doc.get("ended_at") is None or doc.get("summary_status") == "pending"
+    view["delayed"] = bool(
+        view["final_pending"]
+        and started_or_created is not None
+        and (utc_now() - ensure_utc(started_or_created)).total_seconds() > DELAYED_AFTER_SECONDS
+    )
+    return view
 
 
 @router.get("/calls")
@@ -25,11 +41,7 @@ async def list_calls(
     limit: int = Query(default=25, ge=1, le=100),
 ) -> dict:
     docs, next_cursor = await calls.list_calls(db, ctx.business_id, cursor, outcome, limit)
-    items = []
-    for doc in docs:
-        view = public_doc(doc, drop=("transcript", "messages", "structured_output"))
-        items.append(view)
-    return {"calls": items, "next_cursor": next_cursor}
+    return {"calls": [_call_view(doc) for doc in docs], "next_cursor": next_cursor}
 
 
 @router.get("/calls/{call_id}")
@@ -42,34 +54,40 @@ async def get_call(
     if not doc:
         raise not_found("Call")
 
-    # One idempotent reconciliation fetch when the structured summary is pending.
-    if doc.get("summary_status") == "pending" and doc.get("vapi_call_id"):
-        try:
-            remote = await vapi_get_call(doc["vapi_call_id"])
-            artifact = remote.get("artifact") or {}
-            structured = None
-            outputs = artifact.get("structuredOutputs") or {}
-            for key in sorted(outputs.keys()):
-                if isinstance(outputs[key], dict):
-                    structured = outputs[key]
-            structured = structured or artifact.get("structuredOutput")
-            if isinstance(structured, dict) and structured.get("summary"):
-                await calls.set_fields(
-                    db,
-                    ctx.business_id,
-                    doc["vapi_call_id"],
-                    {"summary": structured["summary"], "summary_status": "ready", "structured_output": structured},
-                )
-                doc = await calls.get_by_id(db, ctx.business_id, call_id)
-        except (httpx.HTTPError, httpx.TimeoutException):
-            logger.warning("vapi reconciliation fetch failed", extra={"vapi_call_id": doc["vapi_call_id"]})
+    # Fallback reconciliation only — the periodic sweep and webhooks are the
+    # primary repair mechanisms.
+    if (
+        doc.get("vapi_call_id")
+        and (doc.get("summary_status") == "pending" or doc.get("ended_at") is None)
+        and int(doc.get("reconcile_attempts") or 0) < reconcile_service.MAX_ATTEMPTS
+    ):
+        reconciled = await reconcile_service.reconcile_call(db, ctx.business, doc)
+        if reconciled:
+            doc = reconciled
 
     appointment = None
     if doc.get("appointment_id"):
         appointment = await appointments.get_by_id(db, ctx.business_id, doc["appointment_id"])
 
     return {
-        "call": public_doc(doc),
+        "call": _call_view(doc, drop=()),
         "appointment": public_doc(appointment),
         "derived_outcome": derive_outcome(doc),
     }
+
+
+@router.post("/calls/{call_id}/resync")
+async def resync_call(
+    call_id: str,
+    ctx: AdminContext = Depends(get_admin_context),
+    db: AsyncDatabase = Depends(get_db),
+) -> dict:
+    """Manual "Retry sync": fetch the remote call record and repair local data."""
+    doc = await calls.get_by_id(db, ctx.business_id, call_id)
+    if not doc:
+        raise not_found("Call")
+    reconciled = await reconcile_service.reconcile_call(db, ctx.business, doc)
+    if reconciled is None:
+        doc = await calls.get_by_id(db, ctx.business_id, call_id)
+        return {"call": _call_view(doc, drop=()), "synced": False}
+    return {"call": _call_view(reconciled, drop=()), "synced": True}

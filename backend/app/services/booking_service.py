@@ -141,6 +141,7 @@ async def book_appointment(
                     session=session,
                 )
 
+                booked_at = utc_now()
                 appointment = await appointments.insert(
                     db,
                     {
@@ -154,6 +155,8 @@ async def book_appointment(
                         "service_address": {"street": street, "city": city, "state": state, "zip_code": normalized_zip},
                         "issue": issue[:1000],
                         "status": "confirmed",
+                        "confirmed_at": booked_at,
+                        "status_history": [{"status": "confirmed", "at": booked_at, "actor": "ai_receptionist"}],
                         "source": "ai_phone",
                         "vapi_call_id": vapi_call_id,
                     },
@@ -220,7 +223,11 @@ async def cancel_appointment(db: AsyncDatabase, business_id, appointment_id: str
 
 
 async def transition_status(db: AsyncDatabase, business_id, appointment_id: str, to_status: str) -> dict:
-    """Admin status transitions. Cancellation is transactional; completion is not."""
+    """Admin status transitions.
+
+    confirmed -> completed / no_show / cancelled; completed / no_show ->
+    confirmed is the undo path for an accidental tap. Cancelled is final
+    because the slot capacity was already released."""
     appointment = await appointments.get_by_id(db, business_id, appointment_id)
     if appointment is None:
         raise AppError("NOT_FOUND", "Appointment not found", http_status=404)
@@ -230,6 +237,8 @@ async def transition_status(db: AsyncDatabase, business_id, appointment_id: str,
     if to_status == "cancelled":
         return await cancel_appointment(db, business_id, appointment_id)
     if current != "confirmed":
+        if to_status == "confirmed" and current in {"completed", "no_show"}:
+            return await appointments.set_status(db, business_id, appointment_id, "confirmed")
         raise AppError("APPOINTMENT_NOT_MODIFIABLE", "Only confirmed appointments can change status.", http_status=409)
     # completed / no_show do not release capacity.
     return await appointments.set_status(db, business_id, appointment_id, to_status)

@@ -5,41 +5,47 @@ from pymongo.asynchronous.database import AsyncDatabase
 
 from app.api.deps import AdminContext, get_admin_context, get_db
 from app.core.errors import not_found
-from app.core.time import ensure_utc, local_label
-from app.repositories import appointments, customers
+from app.core.time import ensure_utc
+from app.repositories import appointments, calls, customers
 from app.schemas.appointments import AppointmentStatusRequest
-from app.schemas.common import public_doc
-from app.services import booking_service
+from app.schemas.common import public_doc, serialize
+from app.services import appointment_service, booking_service
 
 router = APIRouter(tags=["appointments"])
 
 
 def _view(doc: dict, timezone_name: str) -> dict:
-    out = public_doc(doc)
-    out["label"] = local_label(doc["start_at"], doc["end_at"], timezone_name)
-    return out
+    return appointment_service.appointment_view(doc, timezone_name)
 
 
 @router.get("/appointments")
 async def list_appointments(
     ctx: AdminContext = Depends(get_admin_context),
     db: AsyncDatabase = Depends(get_db),
+    scope: str = Query(default="all", max_length=12),
     cursor: str | None = None,
     from_: datetime | None = Query(default=None, alias="from"),
     to: datetime | None = None,
     status: str | None = Query(default=None, max_length=20),
-    limit: int = Query(default=25, ge=1, le=100),
+    service: str | None = Query(default=None, max_length=60),
+    search: str | None = Query(default=None, max_length=80),
+    limit: int = Query(default=50, ge=1, le=100),
 ) -> dict:
-    docs, next_cursor = await appointments.list_appointments(
+    result = await appointment_service.list_scoped(
         db,
-        ctx.business_id,
-        cursor,
-        limit,
-        start=ensure_utc(from_) if from_ else None,
-        end=ensure_utc(to) if to else None,
+        ctx.business,
+        scope,
+        cursor=cursor,
+        limit=limit,
+        search=search,
         status=status,
+        service=service,
+        from_=ensure_utc(from_) if from_ else None,
+        to=ensure_utc(to) if to else None,
     )
-    return {"appointments": [_view(d, ctx.business["timezone"]) for d in docs], "next_cursor": next_cursor}
+    result["counts"] = await appointment_service.scope_counts(db, ctx.business)
+    result["timezone"] = ctx.business["timezone"]
+    return result
 
 
 @router.get("/appointments/{appointment_id}")
@@ -52,7 +58,20 @@ async def get_appointment(
     if not doc:
         raise not_found("Appointment")
     customer = await customers.get_by_id(db, ctx.business_id, doc["customer_id"])
-    return {"appointment": _view(doc, ctx.business["timezone"]), "customer": public_doc(customer)}
+    view = _view(doc, ctx.business["timezone"])
+    view["status_history"] = serialize(doc.get("status_history") or [])
+
+    linked_call = None
+    if doc.get("vapi_call_id"):
+        linked = await calls.get_by_vapi_id(db, ctx.business_id, doc["vapi_call_id"])
+        if linked:
+            linked_call = {"id": str(linked["_id"]), "outcome": linked.get("outcome")}
+    return {
+        "appointment": view,
+        "customer": public_doc(customer),
+        "call": linked_call,
+        "timezone": ctx.business["timezone"],
+    }
 
 
 @router.patch("/appointments/{appointment_id}/status")
