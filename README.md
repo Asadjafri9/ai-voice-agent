@@ -1,28 +1,47 @@
-# AI Voice Agent
+# HVAC AI Voice Receptionist
 
-Initial runnable scaffold for the HVAC AI Voice Receptionist MVP. It contains a Next.js demo login screen and a FastAPI API with MongoDB-backed admin authentication. Vapi, appointment booking, and call ingestion are intentionally left as documented placeholders for the next implementation stories.
+An AI voice receptionist for a single HVAC business: a caller phones the Vapi
+number, the assistant qualifies the request and books a real appointment, and
+the call, transcript, summary, and appointment appear in the admin dashboard
+within seconds.
 
-## Requirements
+## Stack
 
-- Node.js 20+
-- Python 3.11+
-- MongoDB Atlas cluster and database user
+- **Frontend:** Next.js 15 (App Router), TypeScript strict, Tailwind CSS,
+  shadcn-style components, Lucide icons, Recharts
+- **Backend:** FastAPI, Pydantic v2, async PyMongo (`AsyncMongoClient`), httpx
+- **Database:** MongoDB Atlas (replica set — booking runs in transactions)
+- **Voice:** Vapi (telephony, transcription, model, tools, structured output)
+- **Hosting:** Vercel (frontend), Render always-on web service (backend)
+
+## Repository layout
+
+```
+frontend/    Next.js app — app/, components/, hooks/, lib/, types/
+backend/     FastAPI app — app/{api,auth,core,db,integrations,models,
+             repositories,schemas,services}, scripts/, tests/
+plan/        MVP implementation plan
+docs/        Feature ledger, decisions, release checklist, Vapi config export
+.github/     CI workflow
+```
 
 ## Run locally
 
-1. Create a MongoDB Atlas database user, allow this computer’s IP address, and copy `backend/.env.example` to `backend/.env`. Set `MONGODB_URI` to the Atlas connection string for the `ai_voice_agent` database. Copy `frontend/.env.example` to `frontend/.env.local` if the API is not on `http://localhost:8000`.
-2. Create the backend environment and install dependencies:
+1. Copy `backend/.env.example` to `backend/.env` and fill in `MONGODB_URI`,
+   `DEMO_ADMIN_PASSWORD`, `VAPI_API_KEY`, and `VAPI_HMAC_SECRET`. Copy
+   `frontend/.env.example` to `frontend/.env.local`.
+
+2. Backend:
 
    ```bash
    cd backend
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
-   python -m app.seed
+   python3 -m venv .venv && source .venv/bin/activate
+   pip install -r requirements.txt -r requirements-dev.txt
+   python -m scripts.seed
    uvicorn app.main:app --reload --port 8000
    ```
 
-3. In a second terminal, install and run the frontend:
+3. Frontend (separate terminal):
 
    ```bash
    cd frontend
@@ -30,15 +49,40 @@ Initial runnable scaffold for the HVAC AI Voice Receptionist MVP. It contains a 
    npm run dev
    ```
 
-Open [http://localhost:3000](http://localhost:3000) and sign in using the `DEMO_ADMIN_EMAIL` and `DEMO_ADMIN_PASSWORD` values in `backend/.env`.
+4. Open http://localhost:3000 and sign in with `DEMO_ADMIN_EMAIL` /
+   `DEMO_ADMIN_PASSWORD` from `backend/.env`.
 
-## API placeholders
+Browser requests go to `/api/v1/*` on the frontend origin; `next.config.ts`
+rewrites them to `BACKEND_URL` server-side, so the HTTP-only session cookie
+works across Vercel and Render without cross-site cookie issues.
 
-- `GET /api/v1/health/live` — liveness check
-- `GET /api/v1/health/ready` — bounded MongoDB readiness check
-- `POST /api/v1/auth/login` — validates the admin in `admin_users`, stores only a hash of a random opaque token in `sessions`, and sets an HTTP-only cookie
-- `GET /api/v1/auth/me` — validates the demo session
-- `POST /api/v1/auth/logout` — revokes the MongoDB session and clears the cookie
-- `GET /api/v1/dashboard/summary` — authenticated placeholder dashboard data
+## Scripts (backend/)
 
-No real credentials are included. Do not commit `.env` files.
+| Command | Purpose |
+|---|---|
+| `python -m scripts.seed` | Idempotent seed: CoolAir business, services, ZIPs, slots, admin |
+| `python -m scripts.reset_demo --confirm` | Delete demo calls/customers/appointments, restore slot counts |
+| `python -m scripts.vapi_setup --server-url <url>` | Provision Vapi credential, tools, assistant, structured output, phone number |
+| `python -m scripts.smoke_test --base-url <url> --email <e> --password <p> [--hmac-secret <s>]` | Production smoke suite |
+
+## Testing
+
+```bash
+cd backend
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests -q
+```
+
+Integration tests run against the Atlas test database (`MONGODB_DATABASE=ai_voice_agent_test`)
+and are skipped automatically when `MONGODB_URI` is unset.
+
+## API overview
+
+Public: `GET /api/v1/health/live`, `GET /api/v1/health/ready`,
+`POST /api/v1/integrations/vapi/server` (HMAC-authenticated).
+
+Admin (session cookie): `/auth/*`, `/business`, `/services`, `/availability`,
+`/customers`, `/appointments`, `/calls`, `/dashboard/summary`, `/dashboard/activity`.
+
+All admin data is scoped to the session admin's `business_id`; Vapi requests
+resolve the tenant from trusted call metadata (phone-number ID, then assistant
+ID), never from model arguments.
