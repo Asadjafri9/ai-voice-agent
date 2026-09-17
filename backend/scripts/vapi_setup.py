@@ -119,7 +119,9 @@ async def find_or_create_credential(client: httpx.AsyncClient, api_key: str, sec
                 "algorithm": "sha256",
                 "signatureHeader": "x-vapi-signature",
                 "timestampHeader": "x-vapi-timestamp",
-                "payloadFormat": "timestamp.payload",
+                "includeTimestamp": True,
+                "payloadFormat": "{timestamp}.{body}",
+                "signatureEncoding": "hex",
             },
         },
     )
