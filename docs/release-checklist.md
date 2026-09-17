@@ -2,26 +2,26 @@
 
 ## Local
 
-- [ ] Backend starts with documented environment variables.
-- [ ] Frontend starts and reaches the login screen.
-- [ ] MongoDB health check succeeds.
-- [ ] Seed command is safe to run twice.
-- [ ] Demo admin login succeeds with a hashed password.
-- [ ] Invalid login does not reveal whether an email exists.
-- [ ] Booking transaction and duplicate retry tests pass.
-- [ ] Vapi signature rejection tests pass.
+- [x] Backend starts with documented environment variables.
+- [x] Frontend starts and reaches the login screen.
+- [x] MongoDB health check succeeds.
+- [x] Seed command is safe to run twice.
+- [x] Demo admin login succeeds with a hashed password.
+- [x] Invalid login does not reveal whether an email exists.
+- [x] Booking transaction and duplicate retry tests pass.
+- [x] Vapi signature rejection tests pass.
 
 ## Demo environment
 
-- [ ] Production frontend and backend origins are configured.
-- [ ] Backend is always-on during demonstrations.
-- [ ] MongoDB IP access and database user are configured.
+- [x] Production frontend deployed (Vercel, `ai-voice-agent` project).
+- [ ] Backend deployed to always-on Render service.
+- [x] MongoDB IP access and database user are configured.
 - [ ] Vapi saved assistant, tools, number, and HMAC credential are configured.
-- [ ] Audio recording is disabled unless approved consent wording is configured.
-- [ ] Seeded availability covers the demo date.
-- [ ] Demo reset procedure is documented.
+- [x] Audio recording is disabled by default (`recordingEnabled: false`).
+- [x] Seeded availability covers the demo date (55 slots, next 30 days).
+- [x] Demo reset procedure documented (`scripts/reset_demo.py --confirm`).
 
-## Acceptance
+## Acceptance (live call scenarios — run after Vapi provisioning)
 
 - [ ] AC repair booking works twice consecutively.
 - [ ] Maintenance booking works.
@@ -32,3 +32,13 @@
 - [ ] Caller refusal creates no appointment.
 - [ ] Safety redirect creates no appointment.
 - [ ] Call, transcript, summary, and appointment appear in the dashboard.
+
+## Demo rehearsal procedure
+
+1. `cd backend && .venv/bin/python -m scripts.reset_demo --confirm` to clear
+   previous calls/appointments/customers and restore slot counts.
+2. Sign in to the dashboard and confirm zeroed metrics.
+3. Call the Vapi number; complete a booking flow end to end.
+4. Watch the Calls page and Overview update within ~5 seconds.
+5. Verify appointment details, transcript, and summary on the call detail page.
+6. Repeat once more — the second run must also pass for demo sign-off.
