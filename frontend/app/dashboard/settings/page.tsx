@@ -16,7 +16,7 @@ export default function SettingsPage() {
   const [savingVoice, setSavingVoice] = useState(false);
 
   const fetcher = useCallback(() => api.get<{ business: Business }>("/business"), []);
-  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 30000, "business");
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 0, "business");
 
   useEffect(() => {
     if (!data) return;
@@ -66,7 +66,16 @@ export default function SettingsPage() {
   if (loading && !data) return <ListSkeleton rows={6} />;
   if (error && !data) return <ErrorState message={error} onRetry={refresh} />;
 
-  const syncStatus = data?.business.voice?.sync_status ?? "synced";
+  // Missing sync state must never present as "Synced".
+  const syncStatus = data?.business.voice?.sync_status;
+  const syncBadge =
+    syncStatus === "synced"
+      ? { variant: "success" as const, label: "Synced" }
+      : syncStatus === "error"
+        ? { variant: "destructive" as const, label: "Sync failed" }
+        : syncStatus === "syncing" || syncStatus === "pending"
+          ? { variant: "warning" as const, label: "Syncing" }
+          : { variant: "muted" as const, label: "Not connected" };
 
   return (
     <div>
@@ -118,9 +127,7 @@ export default function SettingsPage() {
         <Card>
           <CardHeader className="flex-row items-center justify-between gap-2">
             <CardTitle>Voice assistant</CardTitle>
-            <Badge variant={syncStatus === "synced" ? "success" : syncStatus === "error" ? "destructive" : "warning"}>
-              {syncStatus === "synced" ? "Synced" : syncStatus === "error" ? "Sync failed" : "Syncing"}
-            </Badge>
+            <Badge variant={syncBadge.variant}>{syncBadge.label}</Badge>
           </CardHeader>
           <CardContent>
             <form onSubmit={saveVoice} className="flex flex-col gap-4">
@@ -141,7 +148,7 @@ export default function SettingsPage() {
                 />
               </Field>
               <p className="text-xs text-muted-foreground">
-                Changes are pushed to the live Vapi assistant before being saved here.
+                Changes apply to your live receptionist as soon as they are saved.
               </p>
               <div>
                 <Button type="submit" disabled={savingVoice}>

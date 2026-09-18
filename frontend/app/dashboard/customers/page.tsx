@@ -28,7 +28,7 @@ export default function CustomersPage() {
     return data.customers;
   }, [applied]);
 
-  const { data, loading, error, degraded, lastUpdated, refresh } = usePolling(fetcher, 5000, `customers:${applied}`);
+  const { data, loading, error, degraded, lastUpdated, refresh } = usePolling(fetcher, 0, `customers:${applied}`);
 
   async function loadMore() {
     if (!cursor) return;

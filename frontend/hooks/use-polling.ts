@@ -27,6 +27,7 @@ export function usePolling<T>(fetcher: () => Promise<T>, intervalMs = 5000, cach
   const [degraded, setDegraded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const failures = useRef(0);
+  const inFlight = useRef(false);
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
   const cacheKeyRef = useRef(cacheKey);
@@ -42,6 +43,10 @@ export function usePolling<T>(fetcher: () => Promise<T>, intervalMs = 5000, cach
   }, [cacheKey]);
 
   const refresh = useCallback(async () => {
+    // Skip this tick if the previous request is still running — a slow backend
+    // must never cause overlapping polls.
+    if (inFlight.current) return;
+    inFlight.current = true;
     setRefreshing(true);
     try {
       const result = await fetcherRef.current();
@@ -56,6 +61,7 @@ export function usePolling<T>(fetcher: () => Promise<T>, intervalMs = 5000, cach
       if (failures.current >= 2) setDegraded(true);
       setError(err instanceof Error ? err.message : "Unable to load data.");
     } finally {
+      inFlight.current = false;
       setLoading(false);
       setRefreshing(false);
     }
@@ -66,7 +72,9 @@ export function usePolling<T>(fetcher: () => Promise<T>, intervalMs = 5000, cach
 
     const start = () => {
       void refresh();
-      timer = setInterval(() => void refresh(), intervalMs);
+      // intervalMs <= 0 → no interval: fetch on entry, on mutations (manual
+      // refresh), and each time the tab becomes visible.
+      if (intervalMs > 0) timer = setInterval(() => void refresh(), intervalMs);
     };
     const stop = () => {
       if (timer) clearInterval(timer);

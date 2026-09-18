@@ -88,32 +88,81 @@ async def summary(db: AsyncDatabase, business: dict, date_str: str | None = None
     }
 
 
-async def _day_counts(db: AsyncDatabase, business_id, start_utc, end_utc) -> dict:
-    started = db.calls.find(
-        {"business_id": business_id, "started_at": {"$gte": start_utc, "$lt": end_utc}},
-        {"ended_at": 1, "appointment_id": 1},
+async def _window_counts(
+    db: AsyncDatabase, business_id, tz: str, window_start_date, days: int
+) -> dict:
+    """Per-local-day metric buckets from two bounded queries (not per-day loops)."""
+    from app.core.time import to_local
+
+    window_start, _ = local_day_bounds(tz, window_start_date)
+    _, window_end = local_day_bounds(tz, window_start_date + timedelta(days=days - 1))
+
+    by_day: dict = {}
+    for i in range(days):
+        day = window_start_date + timedelta(days=i)
+        by_day[day] = {"answered": 0, "ended": 0, "linked": 0, "booked": 0, "completed": 0}
+
+    # Match the calls-list ordering key (started_at, falling back to created_at)
+    # so headline counts reconcile exactly with the drill-down list.
+    call_cursor = db.calls.find(
+        {
+            "business_id": business_id,
+            "$expr": {
+                "$and": [
+                    {"$gte": [{"$ifNull": ["$started_at", "$created_at"]}, window_start]},
+                    {"$lt": [{"$ifNull": ["$started_at", "$created_at"]}, window_end]},
+                ]
+            },
+        },
+        {"started_at": 1, "created_at": 1, "ended_at": 1, "appointment_id": 1},
     )
-    answered = ended = linked = 0
-    async for doc in started:
-        answered += 1
+    async for doc in call_cursor:
+        day = to_local(doc.get("started_at") or doc["created_at"], tz).date()
+        bucket = by_day.get(day)
+        if bucket is None:
+            continue
+        bucket["answered"] += 1
         if doc.get("ended_at"):
-            ended += 1
+            bucket["ended"] += 1
             if doc.get("appointment_id"):
-                linked += 1
-    booked = await db.appointments.count_documents(
-        {"business_id": business_id, "created_at": {"$gte": start_utc, "$lt": end_utc}}
+                bucket["linked"] += 1
+
+    appt_cursor = db.appointments.find(
+        {
+            "business_id": business_id,
+            "$or": [
+                {"created_at": {"$gte": window_start, "$lt": window_end}},
+                {"completed_at": {"$gte": window_start, "$lt": window_end}},
+            ],
+        },
+        {"created_at": 1, "completed_at": 1},
     )
-    completed_visits = await db.appointments.count_documents(
-        {"business_id": business_id, "completed_at": {"$gte": start_utc, "$lt": end_utc}}
-    )
+    async for doc in appt_cursor:
+        created_at = doc.get("created_at")
+        if created_at:
+            created_day = to_local(created_at, tz).date()
+            if created_day in by_day:
+                by_day[created_day]["booked"] += 1
+        completed_at = doc.get("completed_at")
+        if completed_at:
+            completed_day = to_local(completed_at, tz).date()
+            if completed_day in by_day:
+                by_day[completed_day]["completed"] += 1
+    return by_day
+
+
+def _totals(buckets: list[dict]) -> dict:
+    answered = sum(b["answered"] for b in buckets)
+    ended = sum(b["ended"] for b in buckets)
+    linked = sum(b["linked"] for b in buckets)
     return {
         "calls_answered": answered,
         "calls_completed": ended,
-        "appointments_booked": booked,
+        "appointments_booked": sum(b["booked"] for b in buckets),
         "booking_numerator": linked,
         "booking_denominator": ended,
         "booking_rate": round(linked / ended, 3) if ended else 0.0,
-        "visits_completed": completed_visits,
+        "visits_completed": sum(b["completed"] for b in buckets),
     }
 
 
@@ -161,7 +210,7 @@ async def _recent_calls(db: AsyncDatabase, business_id, tz: str, limit: int = 6)
     return rows
 
 
-async def _attention_items(db: AsyncDatabase, business: dict, tz: str) -> list[dict]:
+async def _attention_items(db: AsyncDatabase, business: dict, tz: str, health: dict) -> list[dict]:
     now = utc_now()
     items: list[dict] = []
 
@@ -197,7 +246,7 @@ async def _attention_items(db: AsyncDatabase, business: dict, tz: str) -> list[d
                 "type": "calls_incomplete",
                 "count": incomplete,
                 "message": f"{incomplete} finished call{'s are' if incomplete != 1 else ' is'} still processing.",
-                "href": "/dashboard/calls",
+                "href": "/dashboard/calls?outcome=processing",
             }
         )
 
@@ -214,7 +263,7 @@ async def _attention_items(db: AsyncDatabase, business: dict, tz: str) -> list[d
                 "type": "calls_unknown_outcome",
                 "count": stale_unknown,
                 "message": f"{stale_unknown} ended call{'s have' if stale_unknown != 1 else ' has'} no outcome yet.",
-                "href": "/dashboard/calls",
+                "href": "/dashboard/calls?outcome=unknown",
             }
         )
 
@@ -231,7 +280,6 @@ async def _attention_items(db: AsyncDatabase, business: dict, tz: str) -> list[d
             }
         )
 
-    health = await availability_service.availability_health(db, business)
     if health["business_days_covered"] == 0:
         items.append(
             {
@@ -244,8 +292,15 @@ async def _attention_items(db: AsyncDatabase, business: dict, tz: str) -> list[d
     return items
 
 
-async def overview(db: AsyncDatabase, business: dict, trend_days: int = 7) -> dict:
-    """One consistent overview payload — replaces three independent requests."""
+OVERVIEW_PERIODS = {"today": 1, "7d": 7, "30d": 30}
+
+
+async def overview(db: AsyncDatabase, business: dict, period: str = "7d", trend_days: int = 7) -> dict:
+    """One consistent overview payload — replaces three independent requests.
+
+    `period` selects the business-local window the headline metrics cover.
+    Metrics and the trend share one bounded fetch per collection.
+    """
     trend_days = min(max(trend_days, 1), 30)
     business_id = business["_id"]
     tz = business["timezone"]
@@ -253,39 +308,33 @@ async def overview(db: AsyncDatabase, business: dict, trend_days: int = 7) -> di
     today = today_local(tz)
     today_start, today_end = local_day_bounds(tz, today)
 
-    today_counts = await _day_counts(db, business_id, today_start, today_end)
+    period_days = OVERVIEW_PERIODS.get(period, OVERVIEW_PERIODS["7d"])
+    period_start_date = today - timedelta(days=period_days - 1)
+
+    window_days = max(period_days, trend_days)
+    window_start_date = today - timedelta(days=window_days - 1)
+    by_day = await _window_counts(db, business_id, tz, window_start_date, window_days)
+
+    metrics = _totals(
+        [by_day[today - timedelta(days=i)] for i in range(period_days - 1, -1, -1)]
+    )
 
     trend: list[dict] = []
     for offset in range(trend_days - 1, -1, -1):
         day = today - timedelta(days=offset)
-        start_utc, end_utc = local_day_bounds(tz, day)
-        counts = await _day_counts(db, business_id, start_utc, end_utc)
+        bucket = by_day[day]
+        ended = bucket["ended"]
         trend.append(
             {
                 "date": day.isoformat(),
                 "weekday": day.strftime("%a"),
-                "calls_answered": counts["calls_answered"],
-                "appointments_booked": counts["appointments_booked"],
-                "booking_rate": counts["booking_rate"],
+                "calls_answered": bucket["answered"],
+                "appointments_booked": bucket["booked"],
+                "booking_rate": round(bucket["linked"] / ended, 3) if ended else 0.0,
             }
         )
 
-    _, status_window_end = local_day_bounds(tz, today + timedelta(days=7))
-    status_counts = {"confirmed": 0, "completed": 0, "cancelled": 0, "no_show": 0}
-    status_cursor = await db.appointments.aggregate(
-        [
-            {
-                "$match": {
-                    "business_id": business_id,
-                    "start_at": {"$gte": now, "$lt": status_window_end},
-                }
-            },
-            {"$group": {"_id": "$status", "count": {"$sum": 1}}},
-        ]
-    )
-    async for row in status_cursor:
-        if row["_id"] in status_counts:
-            status_counts[row["_id"]] = row["count"]
+    health = await availability_service.availability_health(db, business)
 
     schedule_docs = [
         doc
@@ -322,14 +371,16 @@ async def overview(db: AsyncDatabase, business: dict, trend_days: int = 7) -> di
             "local_date": today.isoformat(),
             "generated_at": now.isoformat(),
             "trend_days": trend_days,
+            "period": period if period in OVERVIEW_PERIODS else "7d",
+            "period_from": period_start_date.isoformat(),
+            "period_to": today.isoformat(),
         },
-        "today": today_counts,
+        "metrics": metrics,
         "trend": trend,
-        "appointment_status": status_counts,
-        "attention": await _attention_items(db, business, tz),
+        "attention": await _attention_items(db, business, tz, health),
         "schedule": {"today": today_schedule, "next": next_upcoming},
         "recent_calls": await _recent_calls(db, business_id, tz),
-        "availability_health": await availability_service.availability_health(db, business),
+        "availability_health": health,
     }
 
 

@@ -17,7 +17,7 @@ export default function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>();
 
   const fetcher = useCallback(() => api.get<Detail>(`/customers/${id}`), [id]);
-  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 5000, `customer:${id}`);
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 0, `customer:${id}`);
 
   if (loading && !data) return <ListSkeleton rows={6} />;
   if (error && !data) return <ErrorState message={error} onRetry={refresh} />;

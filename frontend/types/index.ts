@@ -149,6 +149,7 @@ export type Call = {
   ended_reason?: string;
   final_pending?: boolean;
   delayed?: boolean;
+  state?: "in_call" | "finishing" | "ready" | "needs_review";
 };
 
 export type CallDetail = {
@@ -167,7 +168,7 @@ export type AttentionItem = {
   href: string;
 };
 
-export type OverviewToday = {
+export type OverviewMetrics = {
   calls_answered: number;
   calls_completed: number;
   appointments_booked: number;
@@ -196,13 +197,21 @@ export type RecentCallRow = {
   appointment_id?: string;
   processing: boolean;
   delayed: boolean;
+  state?: "in_call" | "finishing" | "ready" | "needs_review";
 };
 
 export type Overview = {
-  meta: { timezone: string; local_date: string; generated_at: string; trend_days: number };
-  today: OverviewToday;
+  meta: {
+    timezone: string;
+    local_date: string;
+    generated_at: string;
+    trend_days: number;
+    period: "today" | "7d" | "30d";
+    period_from: string;
+    period_to: string;
+  };
+  metrics: OverviewMetrics;
   trend: TrendDay[];
-  appointment_status: Record<"confirmed" | "completed" | "cancelled" | "no_show", number>;
   attention: AttentionItem[];
   schedule: { today: Appointment[]; next: Appointment[] };
   recent_calls: RecentCallRow[];

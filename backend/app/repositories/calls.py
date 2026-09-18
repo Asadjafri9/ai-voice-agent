@@ -69,11 +69,23 @@ def _encode_call_cursor(doc: dict) -> str:
 
 
 async def list_calls(
-    db: AsyncDatabase, business_id, cursor: str | None, outcome: str | None, limit: int
+    db: AsyncDatabase,
+    business_id,
+    cursor: str | None,
+    outcome: str | None,
+    limit: int,
+    start_utc=None,
+    end_utc=None,
 ) -> tuple[list[dict], str | None]:
-    """Most recent trusted start time first (falls back to creation time)."""
+    """Most recent trusted start time first (falls back to creation time).
+
+    `outcome=processing` is a synthetic filter matching calls still missing
+    final details, regardless of the stored provider outcome.
+    """
     query: dict = {"business_id": business_id}
-    if outcome:
+    if outcome == "processing":
+        query["$or"] = [{"ended_at": None}, {"summary_status": "pending"}]
+    elif outcome:
         query["outcome"] = outcome
 
     decoded = _decode_call_cursor(cursor)
@@ -81,6 +93,13 @@ async def list_calls(
         {"$match": query},
         {"$addFields": {"_sort": {"$ifNull": ["$started_at", "$created_at"]}}},
     ]
+    if start_utc or end_utc:
+        bounds: dict = {}
+        if start_utc:
+            bounds["$gte"] = start_utc
+        if end_utc:
+            bounds["$lt"] = end_utc
+        pipeline.append({"$match": {"_sort": bounds}})
     if decoded and decoded[1] is not None:
         key, last_id = decoded
         if key is not None:

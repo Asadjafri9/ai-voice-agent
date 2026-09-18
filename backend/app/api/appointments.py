@@ -1,11 +1,9 @@
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, Query
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.api.deps import AdminContext, get_admin_context, get_db
 from app.core.errors import not_found
-from app.core.time import ensure_utc
+from app.core.time import range_bounds
 from app.repositories import appointments, calls, customers
 from app.schemas.appointments import AppointmentStatusRequest
 from app.schemas.common import public_doc, serialize
@@ -24,13 +22,17 @@ async def list_appointments(
     db: AsyncDatabase = Depends(get_db),
     scope: str = Query(default="all", max_length=12),
     cursor: str | None = None,
-    from_: datetime | None = Query(default=None, alias="from"),
-    to: datetime | None = None,
+    from_: str | None = Query(default=None, alias="from", max_length=40),
+    to: str | None = Query(default=None, max_length=40),
+    created_from: str | None = Query(default=None, max_length=40),
+    created_to: str | None = Query(default=None, max_length=40),
     status: str | None = Query(default=None, max_length=20),
     service: str | None = Query(default=None, max_length=60),
     search: str | None = Query(default=None, max_length=80),
     limit: int = Query(default=50, ge=1, le=100),
 ) -> dict:
+    start_utc, end_utc = range_bounds(ctx.business["timezone"], from_, to)
+    created_start, created_end = range_bounds(ctx.business["timezone"], created_from, created_to)
     result = await appointment_service.list_scoped(
         db,
         ctx.business,
@@ -40,8 +42,10 @@ async def list_appointments(
         search=search,
         status=status,
         service=service,
-        from_=ensure_utc(from_) if from_ else None,
-        to=ensure_utc(to) if to else None,
+        from_=start_utc,
+        to=end_utc,
+        created_from=created_start,
+        created_to=created_end,
     )
     result["counts"] = await appointment_service.scope_counts(db, ctx.business)
     result["timezone"] = ctx.business["timezone"]

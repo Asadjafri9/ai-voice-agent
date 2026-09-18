@@ -15,8 +15,8 @@ export function availabilityWeekStart(): string {
 export function prefetchRoute(href: string): void {
   switch (href) {
     case "/dashboard":
-      prefetch("overview", async () => {
-        const data = await api.get<Overview>("/dashboard/overview?trend_days=7");
+      prefetch("overview:7d", async () => {
+        const data = await api.get<Overview>("/dashboard/overview?trend_days=7&period=7d");
         setCached("tz", data.meta.timezone);
         return data;
       });
@@ -36,7 +36,7 @@ export function prefetchRoute(href: string): void {
       break;
     }
     case "/dashboard/calls":
-      prefetch("calls:", async () => {
+      prefetch("calls:limit=25", async () => {
         const data = await api.get<CallsResponse>("/calls?limit=25");
         if (data.timezone) setCached("tz", data.timezone);
         return data.calls;

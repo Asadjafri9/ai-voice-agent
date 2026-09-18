@@ -71,5 +71,30 @@ def parse_instant(value) -> datetime | None:
     return None
 
 
+def range_bounds(timezone_name: str, start_value: str | None, end_value: str | None) -> tuple[datetime | None, datetime | None]:
+    """Parse API `from`/`to` params into UTC bounds for a half-open range.
+
+    A bare `YYYY-MM-DD` is treated as a business-local calendar day:
+    `from` becomes that day's local start, `to` the next local midnight
+    (exclusive). ISO instants pass through unchanged.
+    """
+    start_utc = end_utc = None
+    if start_value:
+        day = parse_local_date(start_value)
+        if day is not None:
+            start_utc, _ = local_day_bounds(timezone_name, day)
+        else:
+            start_utc = parse_instant(start_value)
+    if end_value:
+        day = parse_local_date(end_value)
+        if day is not None:
+            _, end_utc = local_day_bounds(timezone_name, day)
+        else:
+            instant = parse_instant(end_value)
+            # An inclusive datetime `to` stays inclusive → convert to half-open.
+            end_utc = instant + timedelta(microseconds=1) if instant else None
+    return start_utc, end_utc
+
+
 def iso(value: datetime | None) -> str | None:
     return ensure_utc(value).isoformat() if value else None

@@ -117,6 +117,8 @@ async def list_scoped(
     service: str | None = None,
     from_: datetime | None = None,
     to: datetime | None = None,
+    created_from: datetime | None = None,
+    created_to: datetime | None = None,
 ) -> dict:
     """Tab-scoped, customer-joined appointment listing sorted by schedule time."""
     if scope not in SCOPES:
@@ -137,6 +139,13 @@ async def list_scoped(
         if to:
             window["$lt"] = ensure_utc(to)
         match["start_at"] = window
+    if created_from or created_to:
+        booked_window = dict(match.get("created_at") or {})
+        if created_from:
+            booked_window["$gte"] = ensure_utc(created_from)
+        if created_to:
+            booked_window["$lt"] = ensure_utc(created_to)
+        match["created_at"] = booked_window
 
     pipeline: list[dict] = [
         {"$match": match},

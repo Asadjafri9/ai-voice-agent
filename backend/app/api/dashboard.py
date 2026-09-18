@@ -12,9 +12,10 @@ async def overview(
     ctx: AdminContext = Depends(get_admin_context),
     db: AsyncDatabase = Depends(get_db),
     trend_days: int = Query(default=7, ge=1, le=30),
+    period: str = Query(default="7d", pattern="^(today|7d|30d)$"),
 ) -> dict:
     """One consistent overview payload aggregated against business-local days."""
-    return await dashboard_service.overview(db, ctx.business, trend_days)
+    return await dashboard_service.overview(db, ctx.business, period, trend_days)
 
 
 @router.get("/dashboard/summary")

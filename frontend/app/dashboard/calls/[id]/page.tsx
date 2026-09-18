@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, RefreshCw } from "lucide-react";
 import { EmptyState, ErrorState, ListSkeleton, OutcomeBadge, PageHeader, PollStatus } from "@/components/states";
 import { useToast } from "@/components/toaster";
@@ -31,7 +31,17 @@ export default function CallDetailPage() {
   const [syncing, setSyncing] = useState(false);
 
   const fetcher = useCallback(() => api.get<CallDetail>(`/calls/${id}`), [id]);
-  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 5000, `call:${id}`);
+  // Poll only while the call is still producing final details.
+  const [pollMs, setPollMs] = useState(5000);
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(
+    fetcher,
+    pollMs,
+    `call:${id}`,
+  );
+  useEffect(() => {
+    if (!data) return;
+    setPollMs(data.call.final_pending || data.call.state === "needs_review" ? 5000 : 0);
+  }, [data]);
 
   async function retrySync() {
     setSyncing(true);
@@ -90,13 +100,23 @@ export default function CallDetailPage() {
             <CardTitle>Outcome</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3 text-sm">
-            {inProgress ? (
+            {call.state === "in_call" || inProgress ? (
               <span className="inline-flex items-center gap-1.5 text-sm font-medium text-amber-700" role="status">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-hidden />
                 Call in progress…
               </span>
+            ) : call.state === "finishing" ? (
+              <span className="inline-flex items-center gap-1.5 text-sm font-medium text-amber-700" role="status">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-hidden />
+                Finishing call details…
+              </span>
             ) : (
-              <OutcomeBadge outcome={derived_outcome || call.outcome} />
+              <span className="inline-flex items-center gap-1.5">
+                <OutcomeBadge outcome={derived_outcome || call.outcome} />
+                {call.state === "needs_review" && (
+                  <span className="text-xs font-medium text-amber-800">needs review</span>
+                )}
+              </span>
             )}
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
               <dt className="text-muted-foreground">Duration</dt>

@@ -1,16 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback } from "react";
 import { ArrowRight, CircleAlert } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ConfirmDialog } from "@/components/dialog";
 import { EmptyState, ErrorState, ListSkeleton, PageHeader, PollStatus, StatusBadge } from "@/components/states";
-import { useToast } from "@/components/toaster";
-import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
-import { api, ApiRequestError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { setCached } from "@/lib/cache";
+import { cn } from "@/lib/utils";
 import {
   formatDuration,
   formatLocalDate,
@@ -21,16 +20,52 @@ import {
   relativeTime,
   tzName,
 } from "@/lib/format";
-import type { Appointment, Overview } from "@/types";
+import type { Overview, OverviewMetrics } from "@/types";
 
-const KPI_HELP: Record<string, string> = {
-  calls: "Calls that connected to the receptionist today.",
-  booked: "Appointments created today, whatever their current status.",
-  rate: "Share of completed calls that produced an appointment.",
-  completed: "Visits marked complete today.",
+const PERIODS = [
+  { value: "today", label: "Today" },
+  { value: "7d", label: "Last 7 days" },
+  { value: "30d", label: "Last 30 days" },
+] as const;
+
+type Period = (typeof PERIODS)[number]["value"];
+
+const PERIOD_PHRASE: Record<Period, string> = {
+  today: "today",
+  "7d": "in the last 7 days",
+  "30d": "in the last 30 days",
 };
 
-function KpiCard({
+const METRIC_HELP: Record<string, string> = {
+  calls: "Calls that connected to the receptionist in this period.",
+  booked: "Appointments created in this period, whatever their current status.",
+  rate: "Share of completed calls that produced an appointment.",
+};
+
+function plural(count: number, singular: string, pluralForm?: string) {
+  return `${count} ${count === 1 ? singular : (pluralForm ?? `${singular}s`)}`;
+}
+
+function ValueSentence({ metrics, period }: { metrics: OverviewMetrics; period: Period }) {
+  const phrase = PERIOD_PHRASE[period];
+  if (metrics.calls_answered === 0 && metrics.appointments_booked === 0) {
+    return (
+      <p className="text-lg text-muted-foreground">
+        No calls or bookings {phrase} yet. When your receptionist handles calls, results appear here.
+      </p>
+    );
+  }
+  const rate = metrics.booking_denominator > 0 ? ` — a ${formatPercent(metrics.booking_rate)} call-to-booking rate` : "";
+  return (
+    <p className="text-lg leading-relaxed">
+      Your AI receptionist handled <strong className="font-semibold">{plural(metrics.calls_answered, "call")}</strong>{" "}
+      and booked <strong className="font-semibold">{plural(metrics.appointments_booked, "appointment")}</strong> {phrase}
+      {rate}.
+    </p>
+  );
+}
+
+function MetricCard({
   href,
   label,
   value,
@@ -56,60 +91,81 @@ function KpiCard({
   );
 }
 
-function StatusBar({
-  label,
-  count,
-  total,
-  href,
-  barClass,
-}: {
-  label: string;
-  count: number;
-  total: number;
-  href: string;
-  barClass: string;
-}) {
-  const pct = total > 0 ? Math.max((count / total) * 100, count > 0 ? 4 : 0) : 0;
+function TrendChart({ trend, zoneName }: { trend: Overview["trend"]; zoneName: string }) {
+  const max = Math.max(1, ...trend.map((d) => d.calls_answered));
   return (
-    <Link
-      href={href}
-      className="group block rounded-lg px-2 py-1.5 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <div className="flex items-center justify-between text-sm">
-        <span className="font-medium">{label}</span>
-        <span className="tabular-nums text-muted-foreground">{count}</span>
+    <div className="mt-4">
+      <div className="flex items-end gap-2" role="img" aria-label="Daily calls and bookings bar chart">
+        {trend.map((day) => (
+          <div key={day.date} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+            <div className="flex h-28 w-full items-end justify-center gap-1">
+              <div
+                className="w-3 rounded-t bg-primary"
+                style={{ height: `${(day.calls_answered / max) * 100}%` }}
+                title={`${formatLocalDate(day.date)}: ${day.calls_answered} calls`}
+              />
+              <div
+                className="w-3 rounded-t"
+                style={{
+                  height: `${(day.appointments_booked / max) * 100}%`,
+                  background: "hsl(174 62% 35%)",
+                }}
+                title={`${formatLocalDate(day.date)}: ${day.appointments_booked} booked`}
+              />
+            </div>
+            <span className="truncate text-[11px] text-muted-foreground">{day.weekday}</span>
+          </div>
+        ))}
       </div>
-      <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
-        <div className={`h-full rounded-full ${barClass}`} style={{ width: `${pct}%` }} />
+      <div className="mt-2 flex items-center gap-4 text-xs text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-primary" aria-hidden /> Calls answered
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm" style={{ background: "hsl(174 62% 35%)" }} aria-hidden /> Appointments
+          booked
+        </span>
+        <span className="ml-auto">{zoneName}</span>
       </div>
-    </Link>
+      <table className="mt-3 w-full text-left text-xs">
+        <thead>
+          <tr className="border-b text-muted-foreground">
+            <th className="py-1 font-medium">Date</th>
+            <th className="py-1 font-medium">Calls answered</th>
+            <th className="py-1 font-medium">Appointments booked</th>
+            <th className="py-1 font-medium">Booking rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {trend.map((day) => (
+            <tr key={day.date} className="border-b last:border-0">
+              <td className="py-1.5">{formatLocalDate(day.date)}</td>
+              <td className="py-1.5 tabular-nums">{day.calls_answered}</td>
+              <td className="py-1.5 tabular-nums">{day.appointments_booked}</td>
+              <td className="py-1.5 tabular-nums">{formatPercent(day.booking_rate)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-export default function OverviewPage() {
-  const { toast } = useToast();
+function OverviewPageInner() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const period = (params.get("period") as Period) || "7d";
+
   const fetcher = useCallback(async () => {
-    const data = await api.get<Overview>("/dashboard/overview?trend_days=7");
+    const data = await api.get<Overview>(`/dashboard/overview?trend_days=7&period=${period}`);
     setCached("tz", data.meta.timezone);
     return data;
-  }, []);
-  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 5000, "overview");
-  const [pendingAction, setPendingAction] = useState<{ appointment: Appointment; status: string } | null>(null);
-  const [acting, setActing] = useState(false);
-
-  async function transition(appointment: Appointment, status: string) {
-    setActing(true);
-    try {
-      await api.patch(`/appointments/${appointment.id}/status`, { status });
-      toast("Appointment updated.");
-      await refresh();
-    } catch (err) {
-      toast(err instanceof ApiRequestError ? err.message : "Unable to update the appointment.", "error");
-    } finally {
-      setActing(false);
-      setPendingAction(null);
-    }
-  }
+  }, [period]);
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(
+    fetcher,
+    15000,
+    `overview:${period}`,
+  );
 
   if (loading && !data) return <ListSkeleton rows={8} />;
   if (error && !data) return <ErrorState message={error} onRetry={refresh} />;
@@ -117,22 +173,48 @@ export default function OverviewPage() {
 
   const tz = data.meta.timezone;
   const zoneName = tzName(tz) || tz;
-  const today = data.today;
-  const totalCalls = data.trend.reduce((sum, day) => sum + day.calls_answered, 0);
-  const totalBooked = data.trend.reduce((sum, day) => sum + day.appointments_booked, 0);
-  const statusTotal = Object.values(data.appointment_status).reduce((a, b) => a + b, 0);
+  const metrics = data.metrics;
   const schedule = data.schedule.today.length ? data.schedule.today : data.schedule.next;
+  const periodFrom = data.meta.period_from;
+  const periodTo = data.meta.period_to;
+  const callsHref = `/dashboard/calls?from=${periodFrom}&to=${periodTo}`;
+  const bookedHref = `/dashboard/appointments?tab=all&created_from=${periodFrom}&created_to=${periodTo}`;
+  const bookedCallsHref = `/dashboard/calls?outcome=appointment_booked&from=${periodFrom}&to=${periodTo}`;
 
   return (
     <div>
       <PageHeader
         title="Overview"
         description={`The latest activity from your AI receptionist · Today, ${formatLocalDate(data.meta.local_date)} · ${zoneName}`}
-        actions={<PollStatus lastUpdated={lastUpdated} degraded={degraded} refreshing={refreshing} onRefresh={() => void refresh()} />}
+        actions={
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex rounded-lg border bg-card p-0.5" role="group" aria-label="Time period">
+              {PERIODS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={period === option.value}
+                  onClick={() => router.replace(`/dashboard?period=${option.value}`)}
+                  className={cn(
+                    "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                    period === option.value
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <PollStatus lastUpdated={lastUpdated} degraded={degraded} refreshing={refreshing} onRefresh={() => void refresh()} />
+          </div>
+        }
       />
 
+      <ValueSentence metrics={metrics} period={period} />
+
       {data.attention.length > 0 && (
-        <div className="mb-4 space-y-2" role="region" aria-label="Needs attention">
+        <div className="mt-4 space-y-2" role="region" aria-label="Needs attention">
           {data.attention.map((item) => (
             <Link
               key={item.type}
@@ -147,145 +229,27 @@ export default function OverviewPage() {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard href="/dashboard/calls" label="Calls answered today" value={String(today.calls_answered)} help={KPI_HELP.calls} />
-        <KpiCard
-          href="/dashboard/appointments?tab=all"
-          label="Appointments booked today"
-          value={String(today.appointments_booked)}
-          help={KPI_HELP.booked}
+      <div className="mt-4 grid gap-4 sm:grid-cols-3">
+        <MetricCard
+          href={callsHref}
+          label={`Calls answered ${PERIOD_PHRASE[period]}`}
+          value={String(metrics.calls_answered)}
+          sub={`${metrics.calls_completed} completed`}
+          help={METRIC_HELP.calls}
         />
-        <KpiCard
-          href="/dashboard/calls"
-          label="Booking rate today"
-          value={formatPercent(today.booking_rate)}
-          sub={`${today.booking_numerator} of ${today.booking_denominator} completed calls booked`}
-          help={KPI_HELP.rate}
+        <MetricCard
+          href={bookedHref}
+          label={`Appointments booked ${PERIOD_PHRASE[period]}`}
+          value={String(metrics.appointments_booked)}
+          help={METRIC_HELP.booked}
         />
-        <KpiCard
-          href="/dashboard/appointments?tab=past&status=completed"
-          label="Visits completed today"
-          value={String(today.visits_completed)}
-          help={KPI_HELP.completed}
+        <MetricCard
+          href={bookedCallsHref}
+          label={`Call-to-booking rate ${PERIOD_PHRASE[period]}`}
+          value={formatPercent(metrics.booking_rate)}
+          sub={`${metrics.booking_numerator} of ${metrics.booking_denominator} completed calls booked`}
+          help={METRIC_HELP.rate}
         />
-      </div>
-
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Calls and bookings</CardTitle>
-            <p className="text-sm text-muted-foreground">Daily totals in {zoneName} · Last 7 days</p>
-          </CardHeader>
-          <CardContent>
-            <p className="mb-3 text-sm text-muted-foreground">
-              {totalCalls} call{totalCalls === 1 ? "" : "s"} produced {totalBooked} appointment
-              {totalBooked === 1 ? "" : "s"} in the last 7 days.
-            </p>
-            <div className="h-52" role="img" aria-label="Grouped bar chart of answered calls and booked appointments per day">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={data.trend} margin={{ left: -20, right: 8, top: 4 }} barGap={2}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                  <XAxis
-                    dataKey="weekday"
-                    tickLine={false}
-                    axisLine={false}
-                    fontSize={12}
-                    tickFormatter={(_, index) =>
-                      index === 0 || index === data.trend.length - 1
-                        ? formatLocalDate(data.trend[index].date)
-                        : data.trend[index].weekday
-                    }
-                  />
-                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} fontSize={12} />
-                  <Tooltip
-                    cursor={{ fill: "hsl(var(--muted))" }}
-                    labelFormatter={(_, payload) =>
-                      payload?.[0]?.payload?.date ? formatLocalDate(payload[0].payload.date) : ""
-                    }
-                    formatter={(value, name) => [
-                      value,
-                      name === "calls_answered" ? "Calls answered" : "Appointments booked",
-                    ]}
-                  />
-                  <Bar dataKey="calls_answered" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                  <Bar dataKey="appointments_booked" fill="hsl(174 62% 35%)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-            <div className="mt-2 flex items-center gap-4 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-sm bg-primary" aria-hidden /> Calls answered
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-sm" style={{ background: "hsl(174 62% 35%)" }} aria-hidden /> Appointments
-                booked
-              </span>
-            </div>
-            <details className="mt-3 text-sm">
-              <summary className="cursor-pointer text-muted-foreground hover:text-foreground">View data</summary>
-              <table className="mt-2 w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b text-muted-foreground">
-                    <th className="py-1 font-medium">Date</th>
-                    <th className="py-1 font-medium">Calls answered</th>
-                    <th className="py-1 font-medium">Appointments booked</th>
-                    <th className="py-1 font-medium">Booking rate</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.trend.map((day) => (
-                    <tr key={day.date} className="border-b last:border-0">
-                      <td className="py-1.5">{formatLocalDate(day.date)}</td>
-                      <td className="py-1.5 tabular-nums">{day.calls_answered}</td>
-                      <td className="py-1.5 tabular-nums">{day.appointments_booked}</td>
-                      <td className="py-1.5 tabular-nums">{formatPercent(day.booking_rate)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </details>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Appointment status</CardTitle>
-            <p className="text-sm text-muted-foreground">Visits scheduled in the next 7 days</p>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-1">
-            <StatusBar
-              label="Confirmed"
-              count={data.appointment_status.confirmed}
-              total={statusTotal}
-              href="/dashboard/appointments?tab=upcoming"
-              barClass="bg-emerald-500"
-            />
-            <StatusBar
-              label="Completed"
-              count={data.appointment_status.completed}
-              total={statusTotal}
-              href="/dashboard/appointments?tab=all&status=completed"
-              barClass="bg-sky-500"
-            />
-            <StatusBar
-              label="Cancelled"
-              count={data.appointment_status.cancelled}
-              total={statusTotal}
-              href="/dashboard/appointments?tab=cancelled"
-              barClass="bg-muted-foreground/50"
-            />
-            <StatusBar
-              label="No-show"
-              count={data.appointment_status.no_show}
-              total={statusTotal}
-              href="/dashboard/appointments?tab=all&status=no_show"
-              barClass="bg-amber-500"
-            />
-            {statusTotal === 0 && (
-              <p className="px-2 pt-2 text-sm text-muted-foreground">No visits scheduled in the next 7 days.</p>
-            )}
-          </CardContent>
-        </Card>
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
@@ -293,7 +257,7 @@ export default function OverviewPage() {
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>{data.schedule.today.length ? "Today's schedule" : "Next appointments"}</CardTitle>
             <Link
-              href="/dashboard/appointments?tab=today"
+              href="/dashboard/appointments?tab=upcoming"
               className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
             >
               View all <ArrowRight className="h-3.5 w-3.5" aria-hidden />
@@ -303,56 +267,29 @@ export default function OverviewPage() {
             {schedule.length ? (
               <ul className="divide-y">
                 {schedule.map((appointment) => (
-                  <li key={appointment.id} className="flex items-center justify-between gap-3 py-3 text-sm">
-                    <div className="min-w-0">
+                  <li key={appointment.id} className="py-3 text-sm">
+                    <Link
+                      href={`/dashboard/appointments/${appointment.id}`}
+                      className="block rounded-lg px-1 py-1 -mx-1 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
                       <div className="flex items-center gap-2">
                         <span className="font-medium tabular-nums">
                           {formatTimeInZone(appointment.start_at, tz)} – {formatTimeInZone(appointment.end_at, tz)}
                         </span>
                         <StatusBadge status={appointment.status} />
                       </div>
-                      <p className="mt-0.5 truncate">
-                        <Link
-                          href={`/dashboard/appointments/${appointment.id}`}
-                          className="font-medium text-primary hover:underline"
-                        >
-                          {appointment.customer_name ?? formatPhone(appointment.customer_phone)}
-                        </Link>
-                        <span className="text-muted-foreground"> · {formatPhone(appointment.customer_phone)}</span>
+                      <p className="mt-0.5 truncate font-medium">
+                        {appointment.customer_name ?? formatPhone(appointment.customer_phone)}
+                        <span className="font-normal text-muted-foreground">
+                          {" "}
+                          · {formatPhone(appointment.customer_phone)}
+                        </span>
                       </p>
                       <p className="truncate text-muted-foreground">
                         {appointment.service_name ?? appointment.service_slug}
                         {appointment.issue ? ` — ${appointment.issue}` : ""}
                       </p>
-                    </div>
-                    {appointment.status === "confirmed" && (
-                      <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row">
-                        <Button
-                          variant="ghost"
-                          className="h-7 px-2 text-xs"
-                          onClick={() => void transition(appointment, "completed")}
-                          disabled={acting}
-                        >
-                          Complete
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          className="h-7 px-2 text-xs"
-                          onClick={() => void transition(appointment, "no_show")}
-                          disabled={acting}
-                        >
-                          No-show
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          className="h-7 px-2 text-xs text-destructive hover:text-destructive"
-                          onClick={() => setPendingAction({ appointment, status: "cancelled" })}
-                          disabled={acting}
-                        >
-                          Cancel
-                        </Button>
-                      </div>
-                    )}
+                    </Link>
                   </li>
                 ))}
               </ul>
@@ -361,10 +298,8 @@ export default function OverviewPage() {
                 title="Nothing scheduled"
                 hint="When callers book visits they appear here."
                 action={
-                  <Link href="/dashboard/availability">
-                    <Button variant="outline" className="mt-2">
-                      Review availability
-                    </Button>
+                  <Link href="/dashboard/availability" className="mt-2 inline-block text-sm text-primary hover:underline">
+                    Review availability
                   </Link>
                 }
               />
@@ -374,8 +309,8 @@ export default function OverviewPage() {
 
         <Card>
           <CardHeader className="flex-row items-center justify-between">
-            <CardTitle>Recent calls</CardTitle>
-            <Link href="/dashboard/calls" className="inline-flex items-center gap-1 text-sm text-primary hover:underline">
+            <CardTitle>Latest call outcomes</CardTitle>
+            <Link href={callsHref} className="inline-flex items-center gap-1 text-sm text-primary hover:underline">
               View all <ArrowRight className="h-3.5 w-3.5" aria-hidden />
             </Link>
           </CardHeader>
@@ -418,24 +353,25 @@ export default function OverviewPage() {
         </Card>
       </div>
 
-      <ConfirmDialog
-        open={pendingAction !== null}
-        onClose={() => setPendingAction(null)}
-        onConfirm={() => pendingAction && void transition(pendingAction.appointment, pendingAction.status)}
-        title="Cancel this appointment?"
-        confirmLabel="Cancel appointment"
-        destructive
-        busy={acting}
-        message={
-          pendingAction && (
-            <>
-              This cancels the {formatTimeInZone(pendingAction.appointment.start_at, tz)} visit for{" "}
-              {pendingAction.appointment.customer_name ?? "this customer"}. The time slot becomes available to callers
-              again.
-            </>
-          )
-        }
-      />
+      <details className="group mt-4">
+        <summary className="cursor-pointer list-none rounded-xl border bg-card px-5 py-3 text-sm font-medium text-muted-foreground shadow-card transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+          Show 7-day trend
+          <span className="float-right text-xs group-open:rotate-90 transition-transform">▸</span>
+        </summary>
+        <Card className="mt-2">
+          <CardContent className="pt-4">
+            <TrendChart trend={data.trend} zoneName={zoneName} />
+          </CardContent>
+        </Card>
+      </details>
     </div>
+  );
+}
+
+export default function OverviewPage() {
+  return (
+    <Suspense fallback={<ListSkeleton rows={8} />}>
+      <OverviewPageInner />
+    </Suspense>
   );
 }

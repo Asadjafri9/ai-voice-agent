@@ -76,7 +76,7 @@ export default function AvailabilityPage() {
     return data;
   }, [weekStart]);
 
-  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 5000, `avail:${weekStart}`);
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 0, `avail:${weekStart}`);
 
   const slots = (data?.slots ?? []).filter((s) => weekDates.includes(s.local_date ?? ""));
   const byDate = useMemo(() => {

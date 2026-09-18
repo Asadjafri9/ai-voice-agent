@@ -10,7 +10,7 @@ import pytest
 from app.auth.passwords import hash_password, verify_password
 from app.auth.sessions import hash_session_token
 from app.core.errors import AppError
-from app.core.time import local_day_bounds, local_label, parse_instant, parse_local_date, today_local, utc_now
+from app.core.time import local_day_bounds, local_label, parse_instant, parse_local_date, to_local, today_local, utc_now
 from app.integrations.vapi.auth import verify_vapi_signature
 from app.integrations.vapi.messages import parse_server_message
 from app.services.availability_service import check_service_area, normalize_zip
@@ -89,6 +89,31 @@ def test_parse_instant_variants():
     assert parse_instant("1758198000") is not None
     assert parse_instant(None) is None
     assert parse_instant("garbage") is None
+
+
+def test_range_bounds_local_dates_use_business_timezone():
+    from app.core.time import range_bounds
+
+    start, end = range_bounds("America/Chicago", "2026-03-08", "2026-03-08")
+    # Spring-forward day: the local date spans exactly 23 UTC hours.
+    assert (end - start) == timedelta(hours=23)
+    assert to_local(start, "America/Chicago").date().isoformat() == "2026-03-08"
+    assert to_local(end, "America/Chicago").date().isoformat() == "2026-03-09"
+
+    # Mixed: date `from`, instant `to`.
+    start, end = range_bounds("America/Chicago", "2026-03-08", "2026-03-08T12:00:00Z")
+    assert end == parse_instant("2026-03-08T12:00:00Z") + timedelta(microseconds=1)
+
+    # Empty params yield no bounds.
+    assert range_bounds("America/Chicago", None, None) == (None, None)
+
+
+def test_range_bounds_instants_pass_through():
+    from app.core.time import range_bounds
+
+    start, end = range_bounds("America/Chicago", "2026-03-08T01:00:00Z", "2026-03-09T01:00:00Z")
+    assert start == parse_instant("2026-03-08T01:00:00Z")
+    assert end == parse_instant("2026-03-09T01:00:00Z") + timedelta(microseconds=1)
 
 
 # --- Auth / sessions ------------------------------------------------------

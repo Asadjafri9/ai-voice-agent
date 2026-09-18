@@ -219,6 +219,8 @@ function AppointmentsPageInner() {
   const service = params.get("service") ?? "";
   const from = params.get("from") ?? "";
   const to = params.get("to") ?? "";
+  const createdFrom = params.get("created_from") ?? "";
+  const createdTo = params.get("created_to") ?? "";
 
   const [searchInput, setSearchInput] = useState(search);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -256,23 +258,35 @@ function AppointmentsPageInner() {
     if (search) q.set("search", search);
     if (status) q.set("status", status);
     if (service) q.set("service", service);
-    if (from) q.set("from", `${from}T00:00:00Z`);
-    if (to) q.set("to", `${to}T23:59:59Z`);
+    // Bare dates resolve to business-local day bounds on the server.
+    if (from) q.set("from", from);
+    if (to) q.set("to", to);
+    if (createdFrom) q.set("created_from", createdFrom);
+    if (createdTo) q.set("created_to", createdTo);
     return q.toString();
-  }, [tab, search, status, service, from, to]);
+  }, [tab, search, status, service, from, to, createdFrom, createdTo]);
 
+  // Polls must not wipe paginated rows or selections — reset them only when
+  // the query itself changes.
+  const lastQuery = useRef<string | null>(null);
   const fetcher = useCallback(async () => {
     const data = await api.get<AppointmentsResponse>(`/appointments?${queryString}`);
     if (data.timezone) setCached("tz", data.timezone);
+    if (lastQuery.current !== queryString) {
+      lastQuery.current = queryString;
+      setOlder([]);
+      setSelected(new Set());
+    }
     setCursor(data.next_cursor);
-    setOlder([]);
-    setSelected(new Set());
     return data;
   }, [queryString]);
 
-  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 5000, `appts:${queryString}`);
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 30000, `appts:${queryString}`);
   const tz = data?.timezone ?? "UTC";
-  const appointments = [...(data?.appointments ?? []), ...older];
+  const seen = new Set<string>();
+  const appointments = [...(data?.appointments ?? []), ...older].filter((a) =>
+    seen.has(a.id) ? false : (seen.add(a.id), true),
+  );
   const now = Date.now();
 
   const groups = useMemo(() => {

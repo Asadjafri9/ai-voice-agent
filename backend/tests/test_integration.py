@@ -452,15 +452,15 @@ def test_booked_count_survives_status_change():
             from app.services import dashboard_service
             from app.services.booking_service import transition_status
 
-            overview = await dashboard_service.overview(db, business)
-            assert overview["today"]["appointments_booked"] == 1
-            assert overview["today"]["visits_completed"] == 0
+            overview = await dashboard_service.overview(db, business, period="today")
+            assert overview["metrics"]["appointments_booked"] == 1
+            assert overview["metrics"]["visits_completed"] == 0
 
             await transition_status(db, business["_id"], appointment_id, "completed")
 
-            overview = await dashboard_service.overview(db, business)
-            assert overview["today"]["appointments_booked"] == 1  # history preserved
-            assert overview["today"]["visits_completed"] == 1
+            overview = await dashboard_service.overview(db, business, period="today")
+            assert overview["metrics"]["appointments_booked"] == 1  # history preserved
+            assert overview["metrics"]["visits_completed"] == 1
 
             appointment = await db.appointments.find_one({"status": "completed"})
             assert appointment["completed_at"] is not None
@@ -677,6 +677,156 @@ def test_session_lifecycle_against_db():
 
             await revoke_session(db, token)
             assert await get_admin_for_session(db, token) is None
+        finally:
+            await client.close()
+
+    run(body())
+
+
+async def _seed_call(db, business_id, vapi_call_id, **fields):
+    from app.core.time import utc_now
+
+    doc = {
+        "business_id": business_id,
+        "vapi_call_id": vapi_call_id,
+        "created_at": utc_now(),
+        "outcome": "unknown",
+        "summary_status": "ready",
+    }
+    doc.update(fields)
+    result = await db.calls.insert_one(doc)
+    return await db.calls.find_one({"_id": result.inserted_id})
+
+
+def test_calls_processing_filter_and_date_bounds():
+    async def body():
+        client, db = await fresh_db()
+        try:
+            business = await seed_business(db)
+            from datetime import timedelta
+
+            from app.core.time import utc_now
+            from app.repositories import calls
+
+            now = utc_now()
+            # Ready call — ended, summary delivered.
+            await _seed_call(
+                db, business["_id"], "c_ready",
+                started_at=now - timedelta(hours=3), ended_at=now - timedelta(hours=3) + timedelta(minutes=4),
+                outcome="appointment_booked",
+            )
+            # Finished but final details still pending.
+            await _seed_call(
+                db, business["_id"], "c_finishing",
+                started_at=now - timedelta(hours=2), ended_at=now - timedelta(hours=2),
+                summary_status="pending",
+            )
+            # Still on the line.
+            await _seed_call(db, business["_id"], "c_live", started_at=now - timedelta(minutes=1))
+            # Old call outside any near-term window.
+            await _seed_call(
+                db, business["_id"], "c_old",
+                started_at=now - timedelta(days=40), ended_at=now - timedelta(days=40),
+                outcome="information_only",
+            )
+
+            processing, _ = await calls.list_calls(db, business["_id"], None, "processing", 25)
+            assert {d["vapi_call_id"] for d in processing} == {"c_finishing", "c_live"}
+
+            booked, _ = await calls.list_calls(db, business["_id"], None, "appointment_booked", 25)
+            assert {d["vapi_call_id"] for d in booked} == {"c_ready"}
+
+            recent, _ = await calls.list_calls(
+                db, business["_id"], None, None, 25, start_utc=now - timedelta(days=7)
+            )
+            assert {d["vapi_call_id"] for d in recent} == {"c_ready", "c_finishing", "c_live"}
+        finally:
+            await client.close()
+
+    run(body())
+
+
+def test_overview_period_metrics_reconcile_with_collections():
+    async def body():
+        client, db = await fresh_db()
+        try:
+            business = await seed_business(db)
+            from datetime import timedelta
+
+            from app.core.time import local_day_bounds, today_local, utc_now
+            from app.services import dashboard_service
+
+            now = utc_now()
+            tz = business["timezone"]
+            today = today_local(tz)
+            today_start, _ = local_day_bounds(tz, today)
+            yesterday_start, _ = local_day_bounds(tz, today - timedelta(days=1))
+
+            # Today: one ended call linked to an appointment.
+            today_call = await _seed_call(
+                db, business["_id"], "ov_today",
+                started_at=today_start + timedelta(hours=10),
+                ended_at=today_start + timedelta(hours=10, minutes=5),
+                outcome="appointment_booked",
+            )
+            # Yesterday: one ended unbooked call + one still-in-progress call.
+            await _seed_call(
+                db, business["_id"], "ov_yday",
+                started_at=yesterday_start + timedelta(hours=9),
+                ended_at=yesterday_start + timedelta(hours=9, minutes=3),
+                outcome="information_only",
+            )
+            await _seed_call(db, business["_id"], "ov_live", started_at=yesterday_start + timedelta(hours=11))
+            # 40 days ago: outside every period.
+            await _seed_call(
+                db, business["_id"], "ov_old",
+                started_at=now - timedelta(days=40), ended_at=now - timedelta(days=40),
+                outcome="information_only",
+            )
+
+            customer = await db.customers.insert_one(
+                {"business_id": business["_id"], "name": "A", "phone": "+1", "created_at": now}
+            )
+            # Booked today, booked yesterday (created_at drives "booked" metrics).
+            await db.appointments.insert_one(
+                {
+                    "business_id": business["_id"], "customer_id": customer.inserted_id,
+                    "vapi_call_id": "ov_today", "start_at": now + timedelta(days=2),
+                    "end_at": now + timedelta(days=2, hours=2), "status": "confirmed",
+                    "created_at": today_start + timedelta(hours=11),
+                }
+            )
+            await db.appointments.insert_one(
+                {
+                    "business_id": business["_id"], "customer_id": customer.inserted_id,
+                    "start_at": now + timedelta(days=3),
+                    "end_at": now + timedelta(days=3, hours=2), "status": "confirmed",
+                    "created_at": yesterday_start + timedelta(hours=12),
+                }
+            )
+            await db.calls.update_one(
+                {"_id": today_call["_id"]}, {"$set": {"appointment_id": "appt_1"}}
+            )
+
+            today_view = await dashboard_service.overview(db, business, period="today")
+            assert today_view["metrics"]["calls_answered"] == 1
+            assert today_view["metrics"]["appointments_booked"] == 1
+            assert today_view["metrics"]["booking_denominator"] == 1
+            assert today_view["metrics"]["booking_numerator"] == 1
+            assert today_view["meta"]["period"] == "today"
+
+            week = await dashboard_service.overview(db, business, period="7d")
+            assert week["metrics"]["calls_answered"] == 3  # includes the live call
+            assert week["metrics"]["calls_completed"] == 2
+            assert week["metrics"]["appointments_booked"] == 2
+            assert week["metrics"]["booking_rate"] == 0.5
+
+            # Metrics must reconcile with direct collection counts.
+            _, today_end = local_day_bounds(tz, today)
+            expected_booked = await db.appointments.count_documents(
+                {"business_id": business["_id"], "created_at": {"$gte": today_start, "$lt": today_end}}
+            )
+            assert today_view["metrics"]["appointments_booked"] == expected_booked
         finally:
             await client.close()
 

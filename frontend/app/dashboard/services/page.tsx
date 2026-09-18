@@ -19,7 +19,7 @@ export default function ServicesPage() {
   const [saving, setSaving] = useState(false);
 
   const fetcher = useCallback(() => api.get<{ services: Service[] }>("/services"), []);
-  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 5000, "services");
+  const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 0, "services");
 
   async function createService(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

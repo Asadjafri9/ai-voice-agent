@@ -5,7 +5,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 
 from app.api.deps import AdminContext, get_admin_context, get_db
 from app.core.errors import not_found
-from app.core.time import ensure_utc, utc_now
+from app.core.time import ensure_utc, range_bounds, utc_now
 from app.repositories import appointments, calls
 from app.schemas.common import public_doc
 from app.services import reconcile_service
@@ -29,6 +29,15 @@ def _call_view(doc: dict, drop: tuple[str, ...] = ("transcript", "messages", "st
         and started_or_created is not None
         and (utc_now() - ensure_utc(started_or_created)).total_seconds() > DELAYED_AFTER_SECONDS
     )
+    # Owner-facing lifecycle state — distinct from the provider outcome.
+    if doc.get("ended_at") is None:
+        view["state"] = "in_call"
+    elif doc.get("summary_status") == "pending":
+        view["state"] = "needs_review" if view["delayed"] else "finishing"
+    elif doc.get("outcome") in (None, "unknown"):
+        view["state"] = "needs_review"
+    else:
+        view["state"] = "ready"
     if doc.get("caller_phone"):
         view["caller_label"] = doc["caller_phone"]
     elif doc.get("call_type") == "webCall":
@@ -44,9 +53,14 @@ async def list_calls(
     db: AsyncDatabase = Depends(get_db),
     cursor: str | None = None,
     outcome: str | None = Query(default=None, max_length=40),
+    from_: str | None = Query(default=None, alias="from", max_length=40),
+    to: str | None = Query(default=None, max_length=40),
     limit: int = Query(default=25, ge=1, le=100),
 ) -> dict:
-    docs, next_cursor = await calls.list_calls(db, ctx.business_id, cursor, outcome, limit)
+    start_utc, end_utc = range_bounds(ctx.business["timezone"], from_, to)
+    docs, next_cursor = await calls.list_calls(
+        db, ctx.business_id, cursor, outcome, limit, start_utc, end_utc
+    )
     return {
         "calls": [_call_view(doc) for doc in docs],
         "next_cursor": next_cursor,
