@@ -8,7 +8,7 @@ import { useToast } from "@/components/toaster";
 import { Button, Card, CardContent, Field, Input } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
 import { api, ApiRequestError } from "@/lib/api";
-import { getCached, setCached } from "@/lib/cache";
+import { getCached, prefetch, setCached } from "@/lib/cache";
 import { addDays, formatLocalDate, formatSlotRange, localDateOf, localToday, mondayOf, tzName } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AvailabilityResponse, RepeatingPreview, Service, Slot, SlotState } from "@/types";
@@ -63,20 +63,33 @@ export default function AvailabilityPage() {
   }, [anchor, tz]);
   const weekDates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
 
+  // Fetch one extra day on each side; grouping is by backend-computed local_date.
+  const fetchWeek = useCallback(
+    (ws: string) =>
+      api.get<AvailabilityResponse>(
+        `/availability?from=${encodeURIComponent(`${addDays(ws, -1)}T00:00:00Z`)}&to=${encodeURIComponent(`${addDays(ws, 8)}T00:00:00Z`)}`,
+      ),
+    [],
+  );
+
   const fetcher = useCallback(async () => {
-    // Fetch one extra day on each side; grouping is by backend-computed local_date.
-    const from = `${addDays(weekStart, -1)}T00:00:00Z`;
-    const to = `${addDays(weekStart, 8)}T00:00:00Z`;
-    const data = await api.get<AvailabilityResponse>(
-      `/availability?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
-    );
+    const data = await fetchWeek(weekStart);
     setTz(data.timezone);
     setCached("tz", data.timezone);
     setSelected(new Set());
     return data;
-  }, [weekStart]);
+  }, [weekStart, fetchWeek]);
 
   const { data, loading, error, degraded, refreshing, lastUpdated, refresh } = usePolling(fetcher, 0, `avail:${weekStart}`);
+
+  // Warm the previous/next week in the background so week navigation renders
+  // from cache instead of falling back to the skeleton while it fetches.
+  useEffect(() => {
+    if (!data) return;
+    for (const ws of [addDays(weekStart, -7), addDays(weekStart, 7)]) {
+      if (!getCached(`avail:${ws}`)) prefetch(`avail:${ws}`, () => fetchWeek(ws));
+    }
+  }, [data, weekStart, fetchWeek]);
 
   const slots = (data?.slots ?? []).filter((s) => weekDates.includes(s.local_date ?? ""));
   const byDate = useMemo(() => {
@@ -154,7 +167,7 @@ export default function AvailabilityPage() {
     <div>
       <PageHeader
         title="Availability"
-        description="Times the AI receptionist can offer callers."
+        description="Open times are what the AI receptionist offers callers booking an appointment. Closing a time stops new bookings; existing bookings stay."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <PollStatus lastUpdated={lastUpdated} degraded={degraded} refreshing={refreshing} onRefresh={() => void refresh()} />

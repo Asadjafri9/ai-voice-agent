@@ -33,15 +33,6 @@ export function usePolling<T>(fetcher: () => Promise<T>, intervalMs = 5000, cach
   const cacheKeyRef = useRef(cacheKey);
   cacheKeyRef.current = cacheKey;
 
-  // When the key changes (e.g. filter/tab change), seed from its cache entry.
-  useEffect(() => {
-    if (!cacheKey) return;
-    const cached = getCached<T>(cacheKey);
-    setData(cached);
-    setLoading(!cached);
-    setLastUpdated(getCachedAt(cacheKey));
-  }, [cacheKey]);
-
   const refresh = useCallback(async () => {
     // Skip this tick if the previous request is still running — a slow backend
     // must never cause overlapping polls.
@@ -66,6 +57,18 @@ export function usePolling<T>(fetcher: () => Promise<T>, intervalMs = 5000, cach
       setRefreshing(false);
     }
   }, []);
+
+  // When the key changes (e.g. filter/tab change), seed from its cache entry,
+  // then revalidate — a key change is an "entry" and must fetch even when the
+  // interval is disabled, otherwise the loading state never resolves.
+  useEffect(() => {
+    if (!cacheKey) return;
+    const cached = getCached<T>(cacheKey);
+    setData(cached);
+    setLoading(!cached);
+    setLastUpdated(getCachedAt(cacheKey));
+    void refresh();
+  }, [cacheKey, refresh]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
