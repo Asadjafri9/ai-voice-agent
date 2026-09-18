@@ -9,7 +9,7 @@ import { Button, Card, CardContent, Field, Input } from "@/components/ui";
 import { usePolling } from "@/hooks/use-polling";
 import { api, ApiRequestError } from "@/lib/api";
 import { getCached, setCached } from "@/lib/cache";
-import { addDays, formatLocalDate, localDateOf, localToday, mondayOf, tzName } from "@/lib/format";
+import { addDays, formatLocalDate, formatSlotRange, localDateOf, localToday, mondayOf, tzName } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AvailabilityResponse, RepeatingPreview, Service, Slot, SlotState } from "@/types";
 import { useEffect } from "react";
@@ -143,11 +143,7 @@ export default function AvailabilityPage() {
       >
         <span className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums">
           <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", STATE_DOT[state])} aria-hidden />
-          <span className="truncate">
-            {new Date(slot.start_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: data?.timezone })}
-            {"–"}
-            {new Date(slot.end_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: data?.timezone })}
-          </span>
+          <span className="whitespace-nowrap">{formatSlotRange(slot.start_at, slot.end_at, data?.timezone ?? tz)}</span>
         </span>
         <span className="shrink-0 text-muted-foreground tabular-nums">{slot.booked_count}/{slot.capacity}</span>
       </button>
@@ -314,10 +310,28 @@ export default function AvailabilityPage() {
                     <Plus className="h-4 w-4" aria-hidden />
                   </button>
                 </header>
-                <p className="px-1 pb-1.5 text-xs text-muted-foreground">
-                  {daySlots.length === 0 ? "No times" : `${open} open${full ? ` · ${full} full` : ""}`}
+                <p className="px-1 pb-1.5 text-xs">
+                  {daySlots.length === 0 ? (
+                    <span className="text-muted-foreground">No times</span>
+                  ) : (
+                    <>
+                      <span className="font-medium text-emerald-700">{open} open</span>
+                      {full > 0 && <span className="font-medium text-amber-700"> · {full} full</span>}
+                    </>
+                  )}
                 </p>
                 <div className="flex flex-col gap-1.5">
+                  {daySlots.length === 0 && (
+                    <button
+                      onClick={() => {
+                        setAddDate(date);
+                        setAddOpen(true);
+                      }}
+                      className="rounded-md border border-dashed py-4 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+                    >
+                      + Add times
+                    </button>
+                  )}
                   {daySlots.map((slot) => (
                     <div key={slot.id} className="flex items-center gap-1">
                       {selectMode && (

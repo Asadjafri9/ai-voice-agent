@@ -88,6 +88,26 @@ export function formatDateTimeInZone(iso: string | null | undefined, tz: string)
   return inZone(iso, tz, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+/** Compact slot range for narrow columns: "8–10 AM", "11 AM–1 PM", "9:30–11 AM". */
+export function formatSlotRange(startIso: string, endIso: string, tz: string): string {
+  const parts = (iso: string) => {
+    const text = new Date(iso).toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+      timeZone: tz,
+    });
+    const match = text.match(/(\d+):(\d+)\s*(AM|PM)/i);
+    if (!match) return { label: text, meridiem: "" };
+    const [, hour, minute, meridiem] = match;
+    return { label: `${hour}${minute === "00" ? "" : `:${minute}`}`, meridiem };
+  };
+  const start = parts(startIso);
+  const end = parts(endIso);
+  const sameMeridiem = start.meridiem === end.meridiem;
+  return `${start.label}${sameMeridiem ? "" : ` ${start.meridiem}`}–${end.label} ${end.meridiem}`;
+}
+
 export function localToday(tz: string): string {
   return localDateOf(new Date().toISOString(), tz);
 }
