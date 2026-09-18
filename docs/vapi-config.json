@@ -7,7 +7,7 @@
     "8dc5f66a-9477-4ec8-a444-d148eb9b2281"
   ],
   "structured_output_id": "df4b65b9-e3dc-408b-8b6c-195739f33b12",
-  "assistant_id": "97979ff3-751f-420f-8161-28c26fd7381d",
-  "phone_number_id": null,
+  "assistant_id": "7eabc952-0036-403b-8e89-fd5120b7276d",
+  "phone_number_id": "00ae668b-bc1e-4613-a5be-08ba3425ad11",
   "server_url": "https://ai-voice-agent-api-production-72cf.up.railway.app/api/v1/integrations/vapi/server"
 }
