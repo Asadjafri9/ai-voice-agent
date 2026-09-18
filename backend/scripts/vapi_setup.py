@@ -23,7 +23,7 @@ from app.db.client import close, connect, get_database
 from app.integrations.vapi.prompts import GREETING, SYSTEM_PROMPT
 
 VAPI = "https://api.vapi.ai"
-CREDENTIAL_NAME = "AI Voice Agent HMAC"
+CREDENTIAL_NAME = "CoolAir HMAC"
 
 TOOLS = [
     {
@@ -241,6 +241,7 @@ async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--server-url", required=True, help="Full public URL of /api/v1/integrations/vapi/server")
     parser.add_argument("--area-code", default="214", help="Desired US area code for the Vapi number")
+    parser.add_argument("--skip-phone", action="store_true", help="Do not provision a new Vapi number")
     args = parser.parse_args()
 
     settings = get_settings()
@@ -256,7 +257,9 @@ async def main() -> None:
         tool_ids = [await create_tool(client, settings.vapi_api_key, spec, args.server_url, credential_id) for spec in TOOLS]
         structured_output_id = await create_structured_output(client, settings.vapi_api_key)
         assistant_id = await create_assistant(client, settings.vapi_api_key, tool_ids, structured_output_id, args.server_url, credential_id)
-        phone_number_id = await create_phone_number(client, settings.vapi_api_key, args.server_url, credential_id, assistant_id, args.area_code)
+        phone_number_id = None
+        if not args.skip_phone:
+            phone_number_id = await create_phone_number(client, settings.vapi_api_key, args.server_url, credential_id, assistant_id, args.area_code)
 
     await link_business(assistant_id, phone_number_id)
 
