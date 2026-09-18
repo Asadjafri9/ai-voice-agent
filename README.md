@@ -5,6 +5,10 @@ number, the assistant qualifies the request and books a real appointment, and
 the call, transcript, summary, and appointment appear in the admin dashboard
 within seconds.
 
+## Demo
+
+Video walkthrough: https://youtu.be/C-Yv8FLzbME
+
 ## Stack
 
 - **Frontend:** Next.js 15 (App Router), TypeScript strict, Tailwind CSS,
