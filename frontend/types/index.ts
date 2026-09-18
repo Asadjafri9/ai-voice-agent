@@ -26,6 +26,7 @@ export type Business = {
   slug: string;
   timezone: string;
   phone?: string;
+  email?: string;
   address?: { city?: string; state?: string };
   working_hours?: Record<string, { open: string; close: string } | null>;
   service_zip_codes: string[];

@@ -1,9 +1,10 @@
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class BusinessPatchRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     phone: str | None = Field(default=None, max_length=32)
+    email: EmailStr | None = None
     service_zip_codes: list[str] | None = None
     working_hours: dict | None = None
     faq: list[str] | None = None

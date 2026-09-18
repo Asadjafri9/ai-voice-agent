@@ -18,6 +18,8 @@ async def patch_business(db: AsyncDatabase, business: dict, patch: dict) -> dict
         update["name"] = patch["name"]
     if patch.get("phone") is not None:
         update["phone"] = patch["phone"]
+    if patch.get("email") is not None:
+        update["email"] = patch["email"]
     if patch.get("service_zip_codes") is not None:
         update["service_zip_codes"] = patch["service_zip_codes"]
     if patch.get("working_hours") is not None:

@@ -10,7 +10,7 @@ import type { Business } from "@/types";
 
 export default function SettingsPage() {
   const { toast } = useToast();
-  const [business, setBusiness] = useState({ name: "", phone: "", zips: "" });
+  const [business, setBusiness] = useState({ name: "", phone: "", email: "", zips: "" });
   const [voice, setVoice] = useState({ assistant_name: "", greeting: "" });
   const [savingBusiness, setSavingBusiness] = useState(false);
   const [savingVoice, setSavingVoice] = useState(false);
@@ -21,7 +21,12 @@ export default function SettingsPage() {
   useEffect(() => {
     if (!data) return;
     const b = data.business;
-    setBusiness({ name: b.name ?? "", phone: b.phone ?? "", zips: (b.service_zip_codes ?? []).join(", ") });
+    setBusiness({
+      name: b.name ?? "",
+      phone: b.phone ?? "",
+      email: b.email ?? "",
+      zips: (b.service_zip_codes ?? []).join(", "),
+    });
     setVoice({
       assistant_name: b.ai_settings?.assistant_name ?? "",
       greeting: b.ai_settings?.greeting ?? "",
@@ -36,7 +41,12 @@ export default function SettingsPage() {
         .split(",")
         .map((zip) => zip.trim())
         .filter(Boolean);
-      await api.patch("/business", { name: business.name.trim(), phone: business.phone.trim(), service_zip_codes: zips });
+      await api.patch("/business", {
+        name: business.name.trim(),
+        phone: business.phone.trim(),
+        email: business.email.trim() || undefined,
+        service_zip_codes: zips,
+      });
       toast("Business details saved.");
       await refresh();
     } catch (err) {
@@ -105,6 +115,15 @@ export default function SettingsPage() {
                   id="biz-phone"
                   value={business.phone}
                   onChange={(e) => setBusiness({ ...business, phone: e.target.value })}
+                />
+              </Field>
+              <Field label="Business email" htmlFor="biz-email">
+                <Input
+                  id="biz-email"
+                  type="email"
+                  value={business.email}
+                  onChange={(e) => setBusiness({ ...business, email: e.target.value })}
+                  placeholder="owner@coolair.demo"
                 />
               </Field>
               <Field label="Service ZIP codes (comma-separated)" htmlFor="biz-zips">
