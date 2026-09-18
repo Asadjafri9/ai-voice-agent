@@ -50,7 +50,7 @@ export function Sidebar({ businessName }: { businessName?: string }) {
           <Snowflake className="h-5 w-5 text-sky-400" aria-hidden />
         </div>
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-white">{businessName ?? "AI Receptionist"}</p>
+          <p className="line-clamp-2 text-sm font-semibold leading-snug text-white">{businessName ?? "AI Receptionist"}</p>
           <p className="text-xs text-sidebar-muted">Admin dashboard</p>
         </div>
       </div>
